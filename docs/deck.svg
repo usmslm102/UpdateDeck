@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 560" fill="none">
+<defs>
+ <linearGradient id="edge"><stop stop-color="#191c22"/><stop offset=".25" stop-color="#434649"/><stop offset=".52" stop-color="#141517"/><stop offset=".89" stop-color="#303338"/><stop offset="1" stop-color="#121212"/></linearGradient>
+ <linearGradient id="pearl" x2=".4" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#dfded9"/></linearGradient>
+ <linearGradient id="silver"><stop stop-color="#b4b4b0"/><stop offset=".04" stop-color="#efeeec"/><stop offset=".46" stop-color="#cecdc9"/><stop offset=".55" stop-color="#adada9"/><stop offset=".95" stop-color="#d8d7d3"/><stop offset="1" stop-color="#afafab"/></linearGradient>
+ <linearGradient id="red" x2=".75" y2="1"><stop stop-color="#ff8f4b"/><stop offset=".46" stop-color="#ff5b27"/><stop offset="1" stop-color="#f4340b"/></linearGradient>
+ <linearGradient id="side"><stop stop-color="#e63a05"/><stop offset=".06" stop-color="#ff662c"/><stop offset=".47" stop-color="#fa4a1a"/><stop offset=".55" stop-color="#d52500"/><stop offset="1" stop-color="#ff5324"/></linearGradient>
+ <path id="lid" d="M87 155Q57 137 91 118L281 19Q316 1 355 19L551 118Q587 137 553 156L357 261Q319 280 281 261Z"/>
+ <path id="wall" d="M73 136V165Q73 177 87 184L281 290Q319 309 357 290L553 185Q569 177 569 165V136Z"/>
+ <filter id="blur" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="19"/></filter>
+ <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".58" numOctaves="3" stitchTiles="stitch"/></filter>
+ <g id="shade" filter="url(#blur)" fill="#23190c" opacity=".35"><use href="#lid" transform="translate(23 -36) scale(.92)"/></g>
+</defs>
+<g stroke="#a6a49d" stroke-dasharray="4 6" opacity=".7">
+<path d="M4 117 609 439M635 117 30 439M4 331 423 550M635 331 216 550M320 0V554"/>
+</g>
+<use href="#lid" y="261" fill="#302215" opacity=".26" filter="url(#blur)"/>
+<g transform="translate(0 224)">
+<use href="#wall" fill="url(#edge)"/><use href="#lid" fill="#36393b" stroke="#595b60" stroke-width="2"/>
+<g stroke="#060709" stroke-width="6" stroke-linecap="round"><path d="m117 183 69 37"/></g>
+<circle cx="481" cy="206" r="4" fill="#fff"/><circle cx="493" cy="200" r="4" fill="#ff5924"/><circle cx="505" cy="194" r="4" fill="#ff5924"/>
+<use href="#shade"/>
+</g>
+<g transform="translate(0 124)">
+<use href="#wall" fill="url(#silver)"/><use href="#lid" fill="url(#pearl)" stroke="white" stroke-width="2"/>
+<g stroke="#95948e" stroke-width="3.5" stroke-linecap="round"><path d="M125 184v9m7-5v9m7-5v9m7-5v9m7-5v9m7-5v9m7-5v9m7-5v9"/></g>
+<use href="#shade"/>
+</g>
+<g transform="translate(0 18)">
+<use href="#wall" fill="url(#side)"/><use href="#lid" fill="url(#red)" stroke="#ff8652" stroke-width="2"/>
+<use href="#lid" transform="translate(16 7) scale(.95)" stroke="#ffe6c9" opacity=".4"/>
+<g transform="matrix(1 .53 -1 .53 319 140)" stroke="#fffaf0" stroke-linecap="round" stroke-linejoin="round" stroke-width="22">
+<path d="M-79-7A80 80 0 0 1 66-46L79-20M80 6A80 80 0 0 1-66 46L-79 20"/>
+<path d="m31-20 49 1 1-49M-31 20l-49-1-1 49"/>
+</g>
+</g>
+<use href="#lid" y="18" filter="url(#grain)" opacity=".065" style="mix-blend-mode:multiply"/>
+</svg>

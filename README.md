@@ -1,5 +1,9 @@
 # UpdateDeck
 
+[Website and build status](https://usamaansari.com/UpdateDeck/) · [CI builds](https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml) · [Security policy](SECURITY.md)
+
+[![CI](https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml)
+
 UpdateDeck is a fast, local-first control panel for software updates on macOS and Linux, with experimental Windows support. It shows:
 
 - what's installed;
@@ -31,6 +35,18 @@ For each app it points you to the right updater: the package manager command (wh
 | ![Sources dialog](docs/screenshots/06-sources.png) | ![Settings dialog](docs/screenshots/07-settings.png) |
 
 The screenshots use built-in synthetic fixture data (`--fixture 400`), not a scan of a real machine. The fixture banner says so in the app too.
+
+## Preview builds
+
+Sign in to GitHub, open the [CI workflow](https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml), and choose a successful run on `main`. In **Artifacts**, download the matching UpdateDeck bundle and extract the outer ZIP. Check the inner archive against the included SHA-256 file before unpacking it. These are temporary developer builds. They expire under the repository’s Actions retention policy.
+
+| Platform | Archive | Notes |
+|---|---|---|
+| macOS on Apple silicon | `UpdateDeck-macos-arm64.zip` | App bundle, ad hoc signed, without Apple notarization |
+| Ubuntu 24.04 x64 | `UpdateDeck-ubuntu-24.04-x86_64.tar.gz` | Desktop executable, needs system libraries and Vulkan |
+| Windows x64 | `UpdateDeck-windows-x86_64.zip` | Experimental unsigned executable |
+
+If your system blocks a preview binary, build from source instead. Checksums detect corruption and are distributed alongside the archives. They do not authenticate the publisher.
 
 ## Running it
 
@@ -329,7 +345,7 @@ A successful build is not proof that a scan works, so this section lists exactly
 
 | | macOS | Ubuntu | Windows |
 |---|---|---|---|
-| Build (release) | ✅ | ✅ (in a container) | ❌ never built: CI is set up to build it but hasn't run (the repository isn't published yet) |
+| Build (release) | ✅ | ✅ (in a container) | Experimental, see CI results |
 | Fixture/unit tests | ✅ 117 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ never run |
 | Real scan, headless (`scan_report`) | ✅ | ✅ | ❌ |
 | Real scan in the GUI | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
@@ -391,7 +407,7 @@ A successful build is not proof that a scan works, so this section lists exactly
 - Earlier, the `updatedeck-core` and `updatedeck-sources` crates type-checked for `x86_64-pc-windows-msvc` from macOS. Since online checks were added, the sources crate depends on `ring`, whose build script needs a Windows C toolchain, so that cross-check no longer runs on macOS. Only CI builds it now.
 - The developer-package sources (npm, pnpm, Bun, cargo, rustup, uv, pipx) have Windows paths in the code, but no Windows machine has run them.
 - App update feeds and the Mac App Store check are macOS-only.
-- GPUI's Windows build needs the Windows SDK. The CI workflow builds it on a Windows runner, but that workflow hasn't run yet, so the GUI has never been built for Windows.
+- GPUI's Windows build needs the Windows SDK. The CI workflow targets Windows Server 2025. Desktop and WinGet behavior still need testing on a Windows PC.
 
 These still need a real-machine test:
 
@@ -403,7 +419,9 @@ These still need a real-machine test:
 
 On Ubuntu, a real desktop session (Wayland and X11 with hardware GPU drivers) is still untested, and so is a machine with phased updates pending.
 
-CI (`.github/workflows/ci.yml`) runs fmt, clippy, tests, a release build, the 5,000-row smoke test and a live `scan_report` on `macos-15`, `ubuntu-24.04` and `windows-2025`. The repository has no remote yet, so **CI has not run**. The live-scan and smoke steps are allowed to fail there, because hosted runners have no display or GPU.
+CI (`.github/workflows/ci.yml`) runs fmt, clippy, tests, a release build, the 5,000-row smoke test and a live `scan_report` on `macos-15`, `ubuntu-24.04` and `windows-2025`. The Linux smoke test is required. Windows and macOS smoke tests and all live scans are diagnostic because hosted runners may lack a display, GPU or update source. A passing build alone does not establish scan coverage.
+
+GitHub Pages publishes the static site from `main:/docs`. The build status section requests the latest main push and jobs from GitHub’s public API on page load. When requests are unavailable it keeps links to Actions. Changes limited to the site or root Markdown files skip the Rust build.
 
 ## Performance
 

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UpdateDeck — Check software updates on your desktop</title>
+<meta name="description" content="See which apps need updates, which fixes matter, and where to update safely. Free, open-source software for macOS, Ubuntu and Windows.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script defer src="site.js"></script>
+</head>
+<body>
+<header><nav class="wrap" aria-label="Main">
+<a class="brand" href="./"><img src="icon.svg" alt="" width="32" height="32">UpdateDeck</a>
+<a href="#tour">App tour</a><a href="#builds">Builds</a><a class="git" href="https://github.com/usmslm102/UpdateDeck">GitHub ↗</a>
+</nav></header>
+<main>
+<section class="hero"><div class="wrap intro">
+<div class="copy">
+<div class="label"><b></b> Open source &nbsp;/&nbsp; v0.1 preview</div>
+<h1>UpdateDeck</h1>
+<h2>Know what needs <br>an update<span>.</span></h2>
+<p>See outdated apps, spot security fixes and find the right updater. You decide what to install.</p>
+<div class="actions"><a class="primary" href="#builds">Get UpdateDeck <span aria-hidden="true">↓</span></a><a class="text" href="#tour">Explore the app →</a></div>
+</div>
+<img class="deck" src="deck.svg" width="640" height="560" alt="">
+</div></section>
+<section id="tour"><div class="wrap">
+<div class="label"><b></b> App tour</div>
+<h2>From a scan to your next step.</h2>
+<div id="views" aria-label="App screenshots" role="group" hidden>
+<button aria-pressed="true">Overview</button><button aria-pressed="false">Details</button><button aria-pressed="false">Developer</button><button aria-pressed="false">Privacy</button></div>
+<p id="caption" aria-live="polite">Security updates have their own tab. Anything UpdateDeck couldn’t verify stays separate from apps that are up to date.</p>
+<figure><a id="zoom" href="screenshots/01-overview.png"><img id="screen" src="screenshots/01-overview.png" alt="UpdateDeck showing security updates in a sample inventory" width="2560" height="1640"></a>
+<figcaption>Sample inventory · Select the screenshot to see it full size.</figcaption></figure>
+</div></section>
+<section id="builds" class="wrap">
+<div class="label"><b></b> Build status</div>
+<h2>Get UpdateDeck.</h2>
+<p>Preview builds are for testing. Choose a platform, sign in to GitHub and download the matching archive under Artifacts. Each includes a SHA-256 checksum.</p>
+<div class="platforms">
+<a data-job="macOS" href="https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml"><strong>macOS</strong><small>Apple silicon · .app</small><span>View builds ↗</span></a>
+<a data-job="Windows" href="https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml"><strong>Windows</strong><small>x64 · Experimental</small><span>View builds ↗</span></a>
+<a data-job="Ubuntu" href="https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml"><strong>Ubuntu</strong><small>24.04 · x64</small><span>View builds ↗</span></a>
+</div>
+<p id="status">Check GitHub Actions for the latest build results. A passing build doesn’t verify a live scan.</p>
+<p class="fine">Windows builds are unsigned. Mac builds are ad hoc signed and haven’t been notarized. Prefer to build locally? <a href="https://github.com/usmslm102/UpdateDeck#running-it">Read the instructions ↗</a></p>
+</section>
+<section class="trust"><div class="wrap">
+<div class="label"><b></b> Local first</div>
+<h2>Your apps. Your call.</h2>
+<p>UpdateDeck never installs anything. It keeps your inventory on this computer, needs no account and sends no telemetry. Some checks send app or package identifiers to update services. You can turn those checks off in Settings.</p>
+<a class="text" href="https://github.com/usmslm102/UpdateDeck#online-checks-and-privacy">See what each check sends ↗</a>
+</div></section>
+</main>
+<footer class="wrap"><a class="brand" href="./"><img src="icon.svg" width="26" height="26" alt="">UpdateDeck</a><a href="https://github.com/usmslm102/UpdateDeck/security">Security</a><a href="https://github.com/usmslm102/UpdateDeck/blob/main/LICENSE">Apache 2.0</a></footer>
+</body></html>
