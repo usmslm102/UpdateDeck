@@ -3,3 +3,4 @@
 *.log
 /target-linux
 /target-linux-gui
+/dist/

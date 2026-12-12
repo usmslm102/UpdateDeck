@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
+    paths-ignore: ['docs/**', '*.md']
   pull_request:
   workflow_dispatch:
 
@@ -12,6 +14,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_RELEASE_LTO: 'false'
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
 
 jobs:
   build:
@@ -22,15 +27,18 @@ jobs:
         include:
           - name: Ubuntu 24.04
             os: ubuntu-24.04
+            platform: ubuntu-24.04-x86_64
           - name: macOS 15 (Apple silicon)
             os: macos-15
+            platform: macos-arm64
           - name: Windows Server 2025
             os: windows-2025
+            platform: windows-x86_64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       # Third-party actions are pinned to reviewed commits (tag in the comment).
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -39,7 +47,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config clang libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
             libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev \
-            xvfb mesa-vulkan-drivers
+            xvfb xauth mesa-vulkan-drivers
 
       # rust-toolchain.toml pins the compiler; rustup installs it here.
       - name: Install Rust toolchain
@@ -51,10 +59,10 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --release --workspace --all-targets --locked -- -D warnings
 
       - name: Tests (parsers, version comparison, matching, engine)
-        run: cargo test --workspace --locked
+        run: cargo test --release --workspace --locked
 
       - name: Release build
         run: cargo build --release --locked -p updatedeck-gui
@@ -75,6 +83,17 @@ jobs:
         shell: bash
         run: ./target/release/updatedeck --smoke-test --metrics-out smoke-${{ runner.os }}.json
 
+      - name: Package desktop app and checksum
+        shell: bash
+        run: bash .github/scripts/package.sh ${{ matrix.platform }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: UpdateDeck-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
       # A real scan on the runner (APT on Ubuntu, Homebrew on macOS, WinGet on
       # Windows if the image has it). Read-only. Results are uploaded so the
       # README's "tested live" claims can be checked against real output.
@@ -84,7 +103,7 @@ jobs:
         shell: bash
         run: cargo run --release --locked -p updatedeck-sources --example scan_report | tee scan-${{ runner.os }}.txt
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: results-${{ runner.os }}
@@ -99,7 +118,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       # Pinned; bump deliberately.
       - name: Install cargo-audit
         run: cargo install cargo-audit --version 0.23.0 --locked
