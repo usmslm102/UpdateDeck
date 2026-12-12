@@ -318,12 +318,21 @@ fn check_url(url: &str) -> Result<(), NetError> {
         host_port.split(':').next().unwrap_or("")
     };
     let host = host.trim_end_matches('.').to_ascii_lowercase();
-    if host.is_empty()
+    // Resolvers disagree on legacy integer, shortened, octal and hex IPv4
+    // spellings. Accept numeric hosts only if Rust parsed a canonical IP.
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return if is_public(ip) { Ok(()) } else { Err(NetError::NotPublic) };
+    }
+    let numeric = host.split('.').all(|part| match part.strip_prefix("0x") {
+        Some(hex) => hex.bytes().all(|b| b.is_ascii_hexdigit()),
+        None => part.bytes().all(|b| b.is_ascii_digit()),
+    });
+    if numeric
+        || host.contains(['%', ':'])
         || host == "localhost"
         || host.ends_with(".localhost")
         || host.ends_with(".local")
         || host.ends_with(".internal")
-        || host.parse::<IpAddr>().is_ok_and(|ip| !is_public(ip))
     {
         return Err(NetError::NotPublic);
     }
@@ -461,7 +470,6 @@ mod tests {
 
     #[test]
     fn refuses_local_addresses() {
-        let http = Http::new(Duration::from_secs(2));
         for url in [
             "https://localhost/feed.xml",
             "https://127.0.0.1/feed.xml",
@@ -473,13 +481,20 @@ mod tests {
             "https://router.local/",
             "https://user@127.0.0.1/",
             "https://0x7f000001/",
+            "https://127.1/",
+            "https://0177.0.0.1/",
+            "https://2130706433/",
+            "https://0X7F.0.0.1./",
+            "https://%31%32%37.0.0.1/",
         ] {
-            let err = http.get_text(url, 10).unwrap_err();
-            assert!(
-                matches!(&err, NetError::NotPublic)
-                    || matches!(&err, NetError::Transport(m) if m.contains("local network") || m.contains("couldn't find")),
-                "{url}: {err:?}"
-            );
+            assert_eq!(check_url(url), Err(NetError::NotPublic), "{url}");
+        }
+        for url in [
+            "https://140.82.112.3/",
+            "https://[2606:4700::1111]/",
+            "https://0x123.example.org/",
+        ] {
+            assert_eq!(check_url(url), Ok(()), "{url}");
         }
         assert!(is_public("140.82.112.3".parse().unwrap()));
         assert!(!is_public("100.100.1.1".parse().unwrap()));

@@ -122,7 +122,15 @@ jobs:
       # Pinned; bump deliberately.
       - name: Install cargo-audit
         run: cargo install cargo-audit --version 0.23.0 --locked
-      # RUSTSEC-2024-0436: `paste` is unmaintained (no known vulnerability);
-      # it comes in through the GUI toolkit. Revisit when the toolkit drops it.
-      - name: cargo audit
-        run: cargo audit --deny warnings --ignore RUSTSEC-2024-0436
+      # First pass has NO exceptions. Report all maintenance warnings and
+      # block every vulnerability. Use the same advisory DB for both passes.
+      - name: Check vulnerabilities and report all maintenance warnings
+        run: cargo audit
+      - name: Reject new advisory warnings
+        # Only existing unmaintained transitive crates are baselined here.
+        # Recheck this list on GPUI upgrades. See SECURITY.md for dependency paths.
+        run: |
+          cargo audit --no-fetch --deny warnings \
+            --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2024-0384 \
+            --ignore RUSTSEC-2025-0134 --ignore RUSTSEC-2026-0192 \
+            --ignore RUSTSEC-2026-0370 --ignore RUSTSEC-2026-0371 --ignore RUSTSEC-2026-0372
