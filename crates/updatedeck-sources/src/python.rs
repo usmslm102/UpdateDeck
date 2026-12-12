@@ -437,7 +437,7 @@ pub fn parse_pipx(json: &str) -> Result<Vec<PyTool>, String> {
             let non_index = spec_is_non_index(&spec).then(|| format!("installed from {}", crate::util::redact_url(&spec)));
             // Absent is fine; present but not a list of strings is a record
             // UpdateDeck doesn't understand, so the name isn't sent.
-            let raw_args = main.and_then(|m| m.get("pip_args")).filter(|v| !v.is_null());
+            let raw_args = main.and_then(|m| m.get("pip_args"));
             let pip_args: Option<Vec<String>> = match raw_args {
                 None => Some(Vec::new()),
                 Some(v) => v
@@ -661,6 +661,7 @@ mod tests {
             r#"["-f","./wheels"]"#,
             r#""--index-url https://p.example""#,
             r#"["--quiet", 7]"#,
+            "null",
         ] {
             assert!(parse_pipx(&rec(args, r#""t""#)).unwrap()[0].unsure_index.is_some(), "{args}");
         }

@@ -603,6 +603,22 @@ pub fn is_npm_name(name: &str) -> bool {
         }
 }
 
+/// Whether a `package.json` dependency spec asks the registry for a
+/// version: a range or a dist-tag (`^1.2.3`, `>=2 <3`, `1.x`, `latest`).
+/// Anything else (`owner/repo`, `./dir`, `file:`, `git+https:`, a tarball,
+/// `npm:` aliases) installs something the package's name doesn't identify.
+pub fn is_registry_range(spec: &str) -> bool {
+    let s = spec.trim();
+    !s.is_empty()
+        && !s.starts_with('.')
+        && !s.ends_with(".tgz")
+        && !s.ends_with(".tar.gz")
+        && !s.ends_with(".tar")
+        && s.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '^' | '~' | '<' | '>' | '=' | '|' | '*' | '-' | '+' | '_')
+        })
+}
+
 pub fn bun_packages(global: &Path) -> Option<Vec<GlobalPackage>> {
     let manifest: PackageJson =
         serde_json::from_slice(&crate::util::read_small_bytes(&global.join("package.json"), 4 * 1024 * 1024).ok()?).ok()?;
@@ -631,8 +647,7 @@ pub fn bun_packages(global: &Path) -> Option<Vec<GlobalPackage>> {
                         crate::util::redact_url(real)
                     ))
                 } else {
-                    spec.contains(':')
-                        .then(|| format!("installed from {}", crate::util::redact_url(spec)))
+                    (!is_registry_range(spec)).then(|| format!("installed from {}", crate::util::redact_url(spec)))
                 };
                 GlobalPackage {
                     name: name.clone(),
@@ -1059,6 +1074,24 @@ mod tests {
         let p = bun.iter().find(|p| p.name == "prettier").unwrap();
         assert!(p.non_registry.as_deref().is_some_and(|w| w.contains("alias")));
         assert!(bun.iter().find(|p| p.name == "typescript").unwrap().non_registry.is_none());
+        for ok in ["^5.0.0", "1.x", ">=2 <3 || 4.1.0-beta.2", "latest", "*", "~1.2"] {
+            assert!(is_registry_range(ok), "{ok}");
+        }
+        for bad in [
+            "corp/private-fork",
+            "./fork",
+            "../fork",
+            "~/fork",
+            "file:../x",
+            "link:x",
+            "git+https://g.example/x.git",
+            "github:o/r",
+            "fork.tgz",
+            "npm:@corp/fmt@4",
+            "",
+        ] {
+            assert!(!is_registry_range(bad), "{bad}");
+        }
         for ok in ["typescript", "@pnpm/exe", "lodash.merge", "JSONStream"] {
             assert!(is_npm_name(ok), "{ok}");
         }

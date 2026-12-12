@@ -308,7 +308,7 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
 **Developer packages (all platforms).** These appear in the Developer view, together with Homebrew formulae.
 - **npm:** each Node install in a known place (Homebrew, system, nvm, fnm, the Windows installer) is asked with its own npm, so `.npmrc` registries apply. Installs that share a global folder are listed once.
   - nvm and fnm installs get a command that activates the right Node first, such as `nvm use 24.22.1 && npm install -g npm@latest`.
-  - Linked, git and aliased (`name@npm:other`) installs are "Couldn't check".
+  - Linked, git, GitHub-shorthand, local-path, tarball and aliased (`name@npm:other`) installs are "Couldn't check".
 - **pnpm:** `pnpm ls -g` and `pnpm outdated -g`.
 - **Bun:** Bun's global `package.json`, compared with the npm registry's `latest` tag (only with "Python tools and Bun packages" on).
 - **cargo:** `~/.cargo/.crates2.json`, compared with the crates.io sparse index. Yanked and pre-release versions are skipped; git and path installs can't be checked.

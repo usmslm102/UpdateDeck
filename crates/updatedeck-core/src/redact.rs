@@ -88,7 +88,14 @@ fn urls_in_token(token: &str) -> String {
     let mut out = token[..starts[0]].to_string();
     for (n, &s) in starts.iter().enumerate() {
         let e = starts.get(n + 1).copied().unwrap_or(token.len());
-        out.push_str(&url(&token[s..e]));
+        let part = &token[s..e];
+        out.push_str(&url(part));
+        // Once a URL's query or fragment has begun, everything after it in
+        // the token belongs to it (`?next=https://…&token=…`): dropped.
+        let after_scheme = part.find("://").map_or(part, |i| &part[i + 3..]);
+        if after_scheme.contains(['?', '#']) {
+            break;
+        }
     }
     out
 }
@@ -203,10 +210,9 @@ mod tests {
             text("tried https://first.example/a,https://user:s3cret@second.example/b and gave up"),
             "tried https://first.example/a,https://second.example/b and gave up"
         );
-        assert_eq!(
-            text("https://h/x?next=https://u:s3cret@evil.example/y"),
-            "https://h/xhttps://evil.example/y"
-        );
+        assert_eq!(text("https://h/x?next=https://u:s3cret@evil.example/y"), "https://h/x");
+        assert_eq!(text("https://h/x?next=https://mirror.example/y&token=s3cret"), "https://h/x");
+        assert_eq!(text("see https://h/x#a=https://m/y&k=s3cret."), "see https://h/x.");
         assert!(!text("a,https://u:s3cret@x/,git+ssh://v:s3cret@y/z").contains("s3cret"));
         assert_eq!(text("no urls here: a@b c?d"), "no urls here: a@b c?d");
         assert_eq!(text("ends with ://"), "ends with ://");
@@ -236,7 +242,9 @@ mod tests {
         let mut r = SourceReport::failed(
             SourceId::NpmGlobal,
             SourceStatus::Failed {
-                reason: "GET https://h/a,https://user:s3cret@mirror.example/b failed".into(),
+                reason:
+                    "GET https://h/a,https://user:s3cret@mirror.example/b failed, then https://h/x?next=https://m/y&token=s3cret"
+                        .into(),
             },
             0,
             0,
