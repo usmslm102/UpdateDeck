@@ -12,16 +12,16 @@
 <body>
 <header><nav class="wrap" aria-label="Main">
 <a class="brand" href="./"><img src="icon.svg" alt="" width="32" height="32">UpdateDeck</a>
-<a href="#tour">App tour</a><a href="#builds">Builds</a><a class="git" href="https://github.com/usmslm102/UpdateDeck">GitHub ↗</a>
+<a href="#tour">App tour</a><a href="#download">Download</a><a class="git" href="https://github.com/usmslm102/UpdateDeck">GitHub ↗</a>
 </nav></header>
 <main>
 <section class="hero"><div class="wrap intro">
 <div class="copy">
-<div class="label"><b></b> Open source &nbsp;/&nbsp; v0.1 preview</div>
+<div class="label"><b></b> Open source &nbsp;/&nbsp; <span data-version>v0.1.0</span></div>
 <h1>UpdateDeck</h1>
 <h2>Know what needs <br>an update<span>.</span></h2>
 <p>See outdated apps, spot security fixes and find the right updater. You decide what to install.</p>
-<div class="actions"><a class="primary" href="#builds">Get UpdateDeck <span aria-hidden="true">↓</span></a><a class="text" href="#tour">Explore the app →</a></div>
+<div class="actions"><a class="primary" id="get" href="#download">Get UpdateDeck <span aria-hidden="true">↓</span></a><a class="text" href="#tour">Explore the app →</a></div>
 </div>
 <img class="deck" src="deck.svg" width="640" height="560" alt="">
 </div></section>
@@ -34,17 +34,18 @@
 <figure><a id="zoom" href="screenshots/01-overview.png"><img id="screen" src="screenshots/01-overview.png" alt="UpdateDeck showing security updates in a sample inventory" width="2560" height="1640"></a>
 <figcaption>Sample inventory · Select the screenshot to see it full size.</figcaption></figure>
 </div></section>
-<section id="builds" class="wrap">
-<div class="label"><b></b> Build status</div>
+<section id="download" class="wrap">
+<div class="label"><b></b> Download &nbsp;/&nbsp; <span data-version>v0.1.0</span></div>
 <h2>Get UpdateDeck.</h2>
-<p>Preview builds are for testing. Choose a platform, sign in to GitHub and download the matching archive under Artifacts. Each includes a SHA-256 checksum.</p>
+<p>Free and open source. These links always point to the latest release.</p>
 <div class="platforms">
-<a data-job="macOS" href="https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml"><strong>macOS</strong><small>Apple silicon · .app</small><span>View builds ↗</span></a>
-<a data-job="Windows" href="https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml"><strong>Windows</strong><small>x64 · Experimental</small><span>View builds ↗</span></a>
-<a data-job="Ubuntu" href="https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml"><strong>Ubuntu</strong><small>24.04 · x64</small><span>View builds ↗</span></a>
+<div data-os="mac"><strong>macOS</strong><small>macOS 11+ · Apple silicon and Intel · <a data-asset="-macos-universal.zip" href="https://github.com/usmslm102/UpdateDeck/releases/download/v0.1.0/UpdateDeck-0.1.0-macos-universal.zip">.zip</a></small><a class="get" data-asset="-macos-universal.dmg" href="https://github.com/usmslm102/UpdateDeck/releases/download/v0.1.0/UpdateDeck-0.1.0-macos-universal.dmg">Download .dmg ↓</a></div>
+<div data-os="windows"><strong>Windows</strong><small>Windows 10 and 11 · x64 · <a data-asset="-windows-x64-portable.zip" href="https://github.com/usmslm102/UpdateDeck/releases/download/v0.1.0/UpdateDeck-0.1.0-windows-x64-portable.zip">portable .zip</a></small><a class="get" data-asset="-windows-x64-setup.exe" href="https://github.com/usmslm102/UpdateDeck/releases/download/v0.1.0/UpdateDeck-0.1.0-windows-x64-setup.exe">Download installer ↓</a></div>
+<div data-os="linux"><strong>Ubuntu</strong><small>Ubuntu and Debian · x64 · <a data-asset="-linux-x86_64.tar.gz" href="https://github.com/usmslm102/UpdateDeck/releases/download/v0.1.0/UpdateDeck-0.1.0-linux-x86_64.tar.gz">.tar.gz</a></small><a class="get" data-asset="_amd64.deb" href="https://github.com/usmslm102/UpdateDeck/releases/download/v0.1.0/updatedeck_0.1.0_amd64.deb">Download .deb ↓</a></div>
 </div>
-<p id="status">Check GitHub Actions for the latest build results. A passing build doesn’t verify a live scan.</p>
-<p class="fine">Windows builds are unsigned. Mac builds are ad hoc signed and haven’t been notarized. Prefer to build locally? <a href="https://github.com/usmslm102/UpdateDeck#running-it">Read the instructions ↗</a></p>
+<p class="fine"><a data-asset="SHA256SUMS.txt" href="https://github.com/usmslm102/UpdateDeck/releases/download/v0.1.0/SHA256SUMS.txt">SHA-256 checksums</a> · <a id="notes" href="https://github.com/usmslm102/UpdateDeck/releases/latest">Release notes ↗</a> · <a href="https://github.com/usmslm102/UpdateDeck/releases">All releases ↗</a></p>
+<p class="fine">The builds aren’t code-signed or notarized yet. On a Mac, the first time, right-click UpdateDeck in Applications and choose <b>Open</b>. On Windows, if SmartScreen warns, choose <b>More info → Run anyway</b>. On Ubuntu, install with <code>sudo apt install ./updatedeck_*_amd64.deb</code>. Prefer to build it yourself? <a href="https://github.com/usmslm102/UpdateDeck#running-it">Read the instructions ↗</a></p>
+<p id="status">Latest main build: see <a href="https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml">GitHub Actions ↗</a></p>
 </section>
 <section class="trust"><div class="wrap">
 <div class="label"><b></b> Local first</div>
