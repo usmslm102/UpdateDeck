@@ -7,6 +7,8 @@ UpdateDeck is a fast, local-first control panel for software updates on Windows,
 - which updates are security fixes;
 - the one safe thing to do next for each app.
 
+It covers apps (package managers, the Applications folder, the update feeds apps declare, the App Store) and, in a separate **Developer** view, developer packages: Homebrew formulae, global npm/pnpm/Bun packages, `cargo install` crates, rustup toolchains, and uv/pipx tools.
+
 It explains everything in plain language, so you don't need to know what a package manager is.
 
 The engine is Rust. The desktop app uses [GPUI](https://github.com/zed-industries/gpui) with the
@@ -14,17 +16,19 @@ The engine is Rust. The desktop app uses [GPUI](https://github.com/zed-industrie
 
 **v0.1 is read-only.** UpdateDeck:
 
-- never installs, downloads or changes anything;
+- never installs or changes anything, and never downloads an installer;
 - runs no installers in the background;
 - doesn't need admin or root to scan.
 
-For each app it points you to the right updater: the package manager command (which you run yourself), the app's built-in updater, the App Store or Microsoft Store, or the vendor's site. It needs no account and sends no telemetry.
+For each app it points you to the right updater: the package manager command (which you run yourself), the app's built-in updater, the App Store or Microsoft Store, or the vendor's site. It needs no account and sends no telemetry. Online checks only fetch version metadata; see [Online checks and privacy](#online-checks-and-privacy).
 
 | Overview (security updates) | Details panel |
 |---|---|
 | ![Security updates tab](docs/screenshots/01-overview.png) | ![Details panel](docs/screenshots/02-details.png) |
-| **Couldn't check, with the reason** | **Light theme / sources and coverage** |
-| ![Couldn't check tab](docs/screenshots/03-couldnt-check.png) | ![Sources dialog](docs/screenshots/05-sources.png) |
+| **Couldn't check, with the reason** | **Developer view** |
+| ![Couldn't check tab](docs/screenshots/03-couldnt-check.png) | ![Developer view](docs/screenshots/04-developer.png) |
+| **Sources and coverage** | **Settings: online checks** |
+| ![Sources dialog](docs/screenshots/06-sources.png) | ![Settings dialog](docs/screenshots/07-settings.png) |
 
 The screenshots use built-in synthetic fixture data (`--fixture 400`), not a scan of a real machine. The fixture banner says so in the app too.
 
@@ -65,6 +69,8 @@ There's also a developer diagnostic that runs the real scan headlessly and print
 cargo run --release -p updatedeck-sources --example scan_report -- --rows
 ```
 
+Add `--offline` to turn off every online check, or `--why` to print the reason behind each row's status.
+
 It isn't a product CLI; that is out of scope for v0.1.
 
 Keyboard shortcuts (⌘ on macOS, Ctrl elsewhere):
@@ -77,6 +83,8 @@ Keyboard shortcuts (⌘ on macOS, Ctrl elsewhere):
 | ⌘⇧L | Switch light/dark theme |
 | Ctrl-Tab / Ctrl-Shift-Tab | Next/previous group |
 | ⌘I | Sources and coverage |
+| ⌘1 / ⌘2 | Apps view / Developer view |
+| ⌘, | Settings (online checks) |
 
 The arrow keys move through the table, and the selected row's details appear in the side panel. The default theme follows the system appearance.
 
@@ -87,7 +95,8 @@ crates/
   updatedeck-core     platform-independent: model, version comparison, scan engine,
                       reconciliation, session, cache, coverage matrix, fixtures
   updatedeck-sources  one adapter per source (WinGet, Windows installed apps, Homebrew,
-                      macOS app bundles, APT), behind the SourceAdapter trait
+                      macOS app bundles, app update feeds, Mac App Store, APT, npm,
+                      pnpm, Bun, cargo, rustup, uv, pipx), behind the SourceAdapter trait
   updatedeck-gui      the GPUI desktop app; the only crate that depends on gpui-kit
 ```
 
@@ -95,7 +104,7 @@ crates/
   - The window opens with the last saved scan (`last-scan.json` in the OS data directory), which loads in under a millisecond.
   - If that scan is missing or more than 6 hours old, a new scan starts after the first frame.
 - **Scanning happens off the UI thread.**
-  - Each source runs on its own worker, at most 4 at once. Each has its own timeout (60 s by default) and a shared cancel token.
+  - Each source runs on its own worker, at most 6 at once. Each has its own timeout (60 s by default) and a shared cancel token.
   - Child processes are killed on cancel or timeout.
   - A missing or slow source is reported as such and never blocks the others.
   - Results stream in as each source finishes. The UI coalesces events per frame and reconciles rows in the background.
@@ -106,6 +115,24 @@ crates/
   - Homebrew casks handle `latest` and `1.2,345`.
   - WinGet refuses to compare `Unknown`, `<`, `>` and truncated (`…`) values.
   - Everything else uses a generic tokenizer that understands pre-release tags.
+
+### Online checks and privacy
+
+Package managers answer from their own local catalogs. Three kinds of check contact the network directly. Each can be turned off in **Settings** (⌘,), and the app explains them in a one-time notice:
+
+| Check | What is requested | From |
+|---|---|---|
+| App update feeds | The Sparkle appcast in the app's `Info.plist` (`SUFeedURL`), or the `latest-mac.yml` named by the app's Electron `app-update.yml` | The vendor's own feed, or the app's GitHub releases |
+| Mac App Store | The current listing for each App Store app, by bundle ID, in this Mac's region | Apple's public lookup (`itunes.apple.com/lookup`) |
+| Developer packages | The newest version of each global package or toolchain | npm/pnpm (through your own npm config), the npm registry (Bun), crates.io's index, PyPI, the Rust release servers (`rustup check`) |
+
+The rules for these requests:
+- HTTPS only, including redirects.
+- A generic `UpdateDeck/<version>` User-Agent, with no cookies and no account or machine identifiers.
+- Size limits, 15 s timeouts and at most 6 requests in flight.
+- An installer is never downloaded.
+
+With a check turned off, the apps it covers stay in "Couldn't check", and the reason says the check is off. They are never shown as up to date.
 
 ### What the results mean
 
@@ -138,17 +165,23 @@ The app also shows this matrix under **Sources**. *Detect* means it can list ins
 
 | Source | Platform | Detect | Check | Guide | Apply | Status |
 |---|---|---|---|---|---|---|
-| WinGet | Windows | Yes | Yes | Yes | No | v0.1 |
-| Windows installed apps (uninstall registry) | Windows | Yes | No | Partial | No | v0.1 |
-| Homebrew formulae + casks | macOS | Yes | Yes | Yes | No | v0.1 |
-| Applications folder (app bundles) | macOS | Yes | No | Partial | No | v0.1 |
-| APT | Ubuntu | Yes | Yes | Yes | No | v0.1 |
-| Mac App Store | macOS | Partial (receipts) | Planned | Yes | No | Roadmap |
+| WinGet | Windows | Yes | Yes | Yes | No | Available |
+| Windows installed apps (uninstall registry) | Windows | Yes | No | Partial | No | Available |
+| Homebrew formulae + casks | macOS | Yes | Yes | Yes | No | Available |
+| Applications folder (app bundles) | macOS | Yes | No | Partial | No | Available |
+| App update feeds (Sparkle, Electron) | macOS | Yes | Yes (online) | Yes | No | Available |
+| Mac App Store | macOS | Yes | Partial (online; Mac listings only) | Yes | No | Available |
+| APT | Ubuntu | Yes | Yes | Yes | No | Available |
+| npm / pnpm / Bun global packages | All | Yes | Yes (online) | Yes | No | Available |
+| `cargo install` crates | All | Yes | Yes (online) | Yes | No | Available |
+| rustup toolchains | All | Yes | Yes (online) | Yes | No | Available |
+| uv tools / pipx | All | Yes | Yes (online) | Yes | No | Available |
 | Microsoft Store, Scoop, Chocolatey | Windows | Planned | Planned | Planned | No | Roadmap |
 | MacPorts | macOS | Planned | Planned | Planned | No | Roadmap |
 | Flatpak, Snap, DNF, Pacman | Linux | Planned | Planned | Planned | No | Roadmap |
 | AppImage | Linux | Planned | No (usually no trustworthy feed) | Planned | No | Roadmap |
-| Official vendor feeds | All | No | Planned | Planned | No | Roadmap |
+| Reviewed feeds for apps that hide theirs (ChatGPT, Claude, VS Code, …) | macOS | — | Planned | Planned | No | Roadmap |
+| OSV.dev security advisories for developer packages | All | — | Planned | — | No | Roadmap |
 
 Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other distributions yet. The APT adapter may work on Debian-like systems, but it hasn't been tested there.
 
@@ -194,6 +227,36 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
 - A version of `Unknown` is never compared.
 - If the catalog fails, every row shows as "Couldn't check". None of them are marked up to date.
 
+**App update feeds (macOS).**
+- Finds apps whose bundle declares a feed. App Store apps and Apple apps are skipped.
+- **Sparkle:** the appcast from `SUFeedURL`. UpdateDeck offers what Sparkle itself would: the newest item on the default channel that runs on this macOS version. It compares `sparkle:version` with the bundle's build number (`CFBundleVersion`), not the marketing version.
+  - Items aren't assumed to be newest-first.
+  - Beta-channel items, delta updates and items for another OS are ignored.
+  - If the feed and the app number their versions differently, the result is "Couldn't check". On this Mac, ProtonVPN's declared feed is a legacy one.
+  - Updates the developer marks as critical are noted.
+- **Electron (electron-builder):** reads `Contents/Resources/app-update.yml`.
+  - `github` provider: fetches `releases/latest/download/latest-mac.yml`, as electron-updater does.
+  - `generic` provider: fetches `<url>/latest-mac.yml`.
+  - Private repositories and other providers are reported as unsupported.
+- The next step is always the app's own updater ("Open X and use its Check for Updates"), with release notes linked.
+
+**Mac App Store (macOS).**
+- Apps with an App Store receipt are looked up in one request, in the store of the Mac's region.
+- Only `mac-software` listings are compared.
+- The next step opens the App Store's Updates page. The release notes appear in the details panel.
+
+**Developer packages (all platforms).** These appear in the Developer view, together with Homebrew formulae.
+- **npm:** each Node install in a known place (Homebrew, system, nvm, fnm, the Windows installer) is asked with its own npm, so `.npmrc` registries apply. Installs that share a global folder are listed once.
+  - nvm and fnm installs get a command that activates the right Node first, such as `nvm use 24.22.1 && npm install -g npm@latest`.
+  - Linked and git installs are "Couldn't check".
+- **pnpm:** `pnpm ls -g` and `pnpm outdated -g`.
+- **Bun:** Bun's global `package.json`, compared with the npm registry's `latest` tag.
+- **cargo:** `~/.cargo/.crates2.json`, compared with the crates.io sparse index. Yanked and pre-release versions are skipped; git and path installs can't be checked.
+- **rustup:** `rustup check`, for each channel toolchain and rustup itself.
+- **uv tools:** `uv tool list`, plus each tool's `uv-receipt.toml` to tell PyPI installs from git, URL and path installs. PyPI's latest version is the comparison.
+- **pipx:** `pipx list --json`, compared with PyPI.
+- If a registry can't be reached, every affected package is "Couldn't check", never "Up to date".
+
 **Windows installed apps.**
 - Reads the uninstall keys in HKLM (64-bit and 32-bit views) and HKCU, without admin rights.
 - Skips system components, child entries (ParentKeyName) and hotfixes.
@@ -206,7 +269,7 @@ A successful build is not proof that a scan works, so this section lists exactly
 | | macOS | Ubuntu | Windows |
 |---|---|---|---|
 | Build (release) | ✅ | ✅ (in a container) | ❌ not built yet: CI only |
-| Fixture/unit tests | ✅ 44 tests | ✅ core + sources (43) | ❌ CI only |
+| Fixture/unit tests | ✅ 75 tests | ✅ core + sources (74) | ❌ CI only |
 | Real scan, headless (`scan_report`) | ✅ | ✅ | ❌ |
 | Real scan in the GUI | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
 | 5,000-row smoke test | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
@@ -219,6 +282,20 @@ A successful build is not proof that a scan works, so this section lists exactly
   - a cask with a different version scheme from its bundle;
   - a hidden staging bundle that caused a duplicate row.
 - The results were checked against `brew outdated` and the bundles' `Info.plist` files.
+- With online checks on, a scan of the same machine gave 143 rows: 74 apps and 69 developer packages. The full scan took 1.9–2.5 s, and the app update feeds were the slowest source (~2 s for 16 feeds).
+  - Real updates found through app feeds and the App Store included IINA, iTerm2, Postgres.app, Orca (an Electron app with a GitHub feed) and Windows App (Mac App Store). Each was checked against the vendor's feed or the App Store listing by hand.
+  - Real developer updates found: npm and corepack (npm global), `@pnpm/exe` (pnpm global), osxphotos (uv tools) and Rust stable (rustup). Each was checked against `npm view`, `uv tool list --outdated` or `rustup check`.
+  - These correctly stayed "Couldn't check":
+    - a uv tool installed from git;
+    - App Store apps that only have an iPhone listing;
+    - an app whose feed numbers versions differently from the app;
+    - two apps whose feed URL returned 404;
+    - apps that publish no feed (ChatGPT, Claude, Ghostty, VS Code, Chrome, Zed and others).
+  - The real data exposed several bugs, which have been fixed and now have tests:
+    - uv receipts were parsed as a single TOML value, so a git-installed tool was compared against PyPI;
+    - an empty `.crates2.json` showed as a failure;
+    - an Electron `releaseType: draft` was taken to mean a pre-release channel;
+    - a failed developer source was reported on app rows.
 
 **Ubuntu 24.04.5 LTS:**
 - Tested in an `ubuntu:24.04` Docker container (arm64) on the same Mac, not on real hardware or a desktop session.
@@ -226,11 +303,18 @@ A successful build is not proof that a scan works, so this section lists exactly
 - After `apt update`: 15 security updates, 1 other update and 76 up to date.
   - Each security label was confirmed with `apt-cache policy`. For example, the libc6 candidate is published in `noble-security`.
   - The "other" update (gpgv) is in `noble-updates` only.
+- Developer packages (same container, after the online-checks change):
+  - an old `typescript` installed with Ubuntu's own npm showed "Update available" against the npm registry. This needed a fix: Debian keeps npm under `/usr/share/nodejs/npm`.
+  - `black==24.1.0` installed with pipx showed "Update available" against PyPI. This needed a fix: a version pin is still a PyPI install.
+  - rustup showed up to date, and the other developer sources showed "Not available".
+  - A rerun of APT on that container found 768 packages and 9 security updates.
 - The GUI was built in the container and run under Xvfb with Mesa lavapipe (software Vulkan). Those GUI timings measure a software renderer and are not representative of a real desktop.
 
 **Windows: not tested on a real machine.**
 - The WinGet text and JSON parsers and the registry-to-WinGet matching are covered by fixture tests.
-- The `updatedeck-core` and `updatedeck-sources` crates type-check for `x86_64-pc-windows-msvc`.
+- Earlier, the `updatedeck-core` and `updatedeck-sources` crates type-checked for `x86_64-pc-windows-msvc` from macOS. Since online checks were added, the sources crate depends on `ring`, whose build script needs a Windows C toolchain, so that cross-check no longer runs on macOS. Only CI builds it now.
+- The developer-package sources (npm, pnpm, Bun, cargo, rustup, uv, pipx) have Windows paths in the code, but no Windows machine has run them.
+- App update feeds and the Mac App Store check are macOS-only.
 - GPUI's Windows build needs the Windows SDK, so the GUI has only been built in CI.
 
 These still need a real-machine test:
@@ -259,6 +343,15 @@ All numbers below are from release builds on the **Apple M4 / 16 GB / macOS 26.7
 | Full scan, all sources | ~0.9 s idle; 2.06–2.18 s with Docker compiling |
 | Idle memory (RSS) after scan | 66–76 MB |
 
+These numbers predate online checks. With them, a cold-start GUI scan (11 sources, 143 rows, 1 run) measured:
+
+| Metric | Online checks on | All online checks off |
+|---|---|---|
+| Startup to first rendered frame | 178 ms | |
+| Time to first scan result | 60 ms | |
+| Full scan | 2.25 s, mostly waiting on app feeds over the network | 1.02 s |
+| Idle memory (RSS) after scan | 105.6 MB | 91.4 MB |
+
 The 5,000-row smoke test used the same searchable, sortable table as the app (release, macOS, 3 runs). Times are from the action to the next presented frame:
 
 | Step | Time to next frame | Filter/sort work |
@@ -270,6 +363,8 @@ The 5,000-row smoke test used the same searchable, sortable table as the app (re
 | Sort by Installed version (version-aware) | ~22 ms | 12–13 ms |
 | Scroll to last row + select, then back to top | 7–13 ms | |
 | Idle memory with 5,000 rows | 76–79 MB | |
+
+The table above is from the build before the Developer view. The current build was re-run 4 times. Its filter and sort work was: tab switch 0.2–0.6 ms; search 3.4–7.7 ms; sort by App or Status 1.3–3.5 ms; sort by Installed version 13–32 ms. First render with 5,000 rows took 110–175 ms, and idle memory was ~83 MB. **Time to next frame was not re-measured**: the screen was locked during those runs, so macOS drew no frames, and the report records `null` for those steps.
 
 **Ubuntu 24.04.5 container, arm64, on the same M4.** The container had 10 vCPUs and 8 GB, and ran under Xvfb with Mesa lavapipe (software Vulkan). Expect a real Ubuntu desktop with a GPU to render faster. Each figure comes from 3 runs.
 
@@ -293,11 +388,15 @@ cargo run --release -- --smoke-test --metrics-out smoke.json
 UPDATEDECK_DATA_DIR=$(mktemp -d) cargo run --release -- --metrics-out scan.json   # cold first launch
 ```
 
-## Known limitations (v0.1)
+## Known limitations
 
 - Only APT provides security evidence. Homebrew and WinGet updates are never labelled as security updates, even when they are.
 - APT phased updates are not modelled. A phased-out candidate may be listed as an update that `apt upgrade` holds back.
 - Homebrew casks whose bundle uses a different version scheme from the cask (such as Brave) show as "Couldn't check" instead of being guessed.
-- Apps outside a package manager on macOS (direct downloads with Sparkle and similar) are detected and given guidance, but not checked. Vendor feeds are on the roadmap.
+- App update feeds are read only when the app declares them in its bundle. Several popular apps (ChatGPT, Claude, Ghostty, VLC, Tailscale, VS Code, Chrome, Zed, Raycast, Docker) set their feed in code, so they still show "Couldn't check". The next step is a reviewed list of their official feeds, never guessed from the app's name.
+- Electron apps on a pre-release channel aren't checked yet. Some GitHub repositories publish several products, so their "latest release" lacks the desktop app's update file; those apps say so.
+- The App Store lookup trusts only Mac listings. Apps whose listing is shared with iPhone/iPad (for example WhatsApp and TestFlight) show the store version but stay "Couldn't check".
+- App update feeds and the App Store check run on macOS only so far. The Electron updater format is the same on Windows and Linux, but discovery there isn't written yet.
+- Developer packages don't get security labels yet. The planned source is OSV.dev, matched to the exact installed version.
 - An automatic scan runs on launch when the saved scan is more than 6 hours old. Catalogs more than 7 days old count as stale.
 - There is no CLI or MCP server yet. The core is UI-independent so both can be added later.

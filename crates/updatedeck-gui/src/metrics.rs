@@ -21,7 +21,7 @@ pub struct Metrics {
     pub rows: usize,
     pub idle_rss_bytes: Option<u64>,
     /// (step, ms until the next frame was presented, ms of filter+sort work if any)
-    pub smoke: Vec<(String, f64, Option<f64>)>,
+    pub smoke: Vec<(String, Option<f64>, Option<f64>)>,
     pub fixture_rows: Option<usize>,
 }
 
@@ -50,7 +50,8 @@ impl Metrics {
             "idle_memory_mb": self.idle_rss_bytes.map(|b| (b as f64 / 1_048_576.0 * 10.0).round() / 10.0),
             "smoke_test": self.smoke.iter().map(|(k, frame, work)| json!({
                 "step": k,
-                "to_next_frame_ms": (frame * 100.0).round() / 100.0,
+                // null: no frame was drawn within 5 s (window hidden, or the screen locked).
+                "to_next_frame_ms": frame.map(|f| (f * 100.0).round() / 100.0),
                 "filter_sort_ms": work.map(|w| (w * 100.0).round() / 100.0),
             })).collect::<Vec<_>>(),
         })

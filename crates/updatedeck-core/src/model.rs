@@ -37,18 +37,29 @@ pub enum SourceId {
     MacAppBundles,
     /// APT/dpkg on Ubuntu: inventory and update check.
     Apt,
+    /// Update feeds that apps declare themselves (Sparkle appcasts, Electron
+    /// `app-update.yml`): checks updates online.
+    VendorFeeds,
+    /// Mac App Store listing for apps with an App Store receipt.
+    MacAppStore,
+    /// Developer packages.
+    NpmGlobal,
+    PnpmGlobal,
+    BunGlobal,
+    CargoInstall,
+    Rustup,
+    UvTools,
+    Pipx,
     // Roadmap adapters (coverage matrix only for now).
     MicrosoftStore,
     Scoop,
     Chocolatey,
-    MacAppStore,
     MacPorts,
     Flatpak,
     Snap,
     Dnf,
     Pacman,
     AppImage,
-    VendorFeeds,
 }
 
 impl SourceId {
@@ -63,20 +74,93 @@ impl SourceId {
             SourceId::Scoop => "Scoop",
             SourceId::Chocolatey => "Chocolatey",
             SourceId::MacAppStore => "Mac App Store",
+            SourceId::NpmGlobal => "npm (global)",
+            SourceId::PnpmGlobal => "pnpm (global)",
+            SourceId::BunGlobal => "Bun (global)",
+            SourceId::CargoInstall => "cargo install",
+            SourceId::Rustup => "rustup",
+            SourceId::UvTools => "uv tools",
+            SourceId::Pipx => "pipx",
             SourceId::MacPorts => "MacPorts",
             SourceId::Flatpak => "Flatpak",
             SourceId::Snap => "Snap",
             SourceId::Dnf => "DNF",
             SourceId::Pacman => "Pacman",
             SourceId::AppImage => "AppImage",
-            SourceId::VendorFeeds => "Official vendor feeds",
+            SourceId::VendorFeeds => "App update feeds",
         }
     }
 
     /// Whether this source can say "an update is available" (as opposed to
     /// only listing what is installed).
     pub fn checks_updates(self) -> bool {
-        matches!(self, SourceId::WinGet | SourceId::Homebrew | SourceId::Apt)
+        matches!(
+            self,
+            SourceId::WinGet
+                | SourceId::Homebrew
+                | SourceId::Apt
+                | SourceId::VendorFeeds
+                | SourceId::MacAppStore
+                | SourceId::NpmGlobal
+                | SourceId::PnpmGlobal
+                | SourceId::BunGlobal
+                | SourceId::CargoInstall
+                | SourceId::Rustup
+                | SourceId::UvTools
+                | SourceId::Pipx
+        )
+    }
+
+    /// Which dashboard areas this source can produce rows for. A row only
+    /// waits ("Checking…") for pending sources that cover its area.
+    pub fn areas(self) -> &'static [Area] {
+        match self {
+            SourceId::Homebrew => &[Area::Apps, Area::Developer],
+            SourceId::NpmGlobal
+            | SourceId::PnpmGlobal
+            | SourceId::BunGlobal
+            | SourceId::CargoInstall
+            | SourceId::Rustup
+            | SourceId::UvTools
+            | SourceId::Pipx => &[Area::Developer],
+            _ => &[Area::Apps],
+        }
+    }
+
+    /// Whether checking this source contacts the network directly (vendor
+    /// feeds, store lookups, package registries). Shown in Settings.
+    pub fn uses_network(self) -> bool {
+        matches!(
+            self,
+            SourceId::VendorFeeds
+                | SourceId::MacAppStore
+                | SourceId::NpmGlobal
+                | SourceId::PnpmGlobal
+                | SourceId::BunGlobal
+                | SourceId::CargoInstall
+                | SourceId::Rustup
+                | SourceId::UvTools
+                | SourceId::Pipx
+        )
+    }
+}
+
+/// Top-level split of the dashboard: apps people use, and developer packages
+/// (package-manager formulae, global npm packages, cargo installs, toolchains…).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default)]
+pub enum Area {
+    #[default]
+    Apps,
+    Developer,
+}
+
+impl Area {
+    pub const ALL: [Area; 2] = [Area::Apps, Area::Developer];
+    pub fn label(self) -> &'static str {
+        match self {
+            Area::Apps => "Apps",
+            Area::Developer => "Developer",
+        }
     }
 }
 
@@ -246,6 +330,9 @@ pub struct Observation {
     pub location: Option<String>,
     /// Kind label for display ("Formula", "Cask", "App bundle", "Package").
     pub kind: String,
+    /// Apps or developer packages.
+    #[serde(default)]
+    pub area: Area,
 }
 
 impl Observation {
@@ -265,6 +352,7 @@ impl Observation {
             publisher: None,
             location: None,
             kind: String::new(),
+            area: source.areas()[0],
         }
     }
 }
@@ -435,6 +523,8 @@ pub struct AppRow {
     pub source: Option<SourceId>,
     pub source_package_id: Option<String>,
     pub kind: String,
+    #[serde(default)]
+    pub area: Area,
     pub status: RowStatus,
     pub evidence: Evidence,
     pub action: NextAction,

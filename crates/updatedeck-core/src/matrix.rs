@@ -89,6 +89,96 @@ pub const MATRIX: &[Coverage] = &[
         note: "`apt list --installed` and `--upgradable` against local package lists. Security = candidate published in the <release>-security pocket.",
     },
     Coverage {
+        source: SourceId::VendorFeeds,
+        platform: "macOS",
+        detect: Yes,
+        check: Yes,
+        guide: Yes,
+        apply: No,
+        implemented: true,
+        note: "Online. Feeds the app declares itself: Sparkle appcasts (`SUFeedURL`, compared on the build number like Sparkle does) and Electron `app-update.yml` (GitHub releases or the vendor's server). Never downloads installers.",
+    },
+    Coverage {
+        source: SourceId::MacAppStore,
+        platform: "macOS",
+        detect: Yes,
+        check: Partial,
+        guide: Yes,
+        apply: No,
+        implemented: true,
+        note: "Online. Apple's public lookup by bundle id for apps with an App Store receipt. Only Mac listings are compared; a shared iPhone/Mac listing is shown but not trusted.",
+    },
+    Coverage {
+        source: SourceId::NpmGlobal,
+        platform: "macOS, Linux, Windows",
+        detect: Yes,
+        check: Yes,
+        guide: Yes,
+        apply: No,
+        implemented: true,
+        note: "`npm ls -g` and `npm outdated -g` per Node install (Homebrew, nvm, system), using your npm registry settings.",
+    },
+    Coverage {
+        source: SourceId::PnpmGlobal,
+        platform: "macOS, Linux, Windows",
+        detect: Yes,
+        check: Yes,
+        guide: Yes,
+        apply: No,
+        implemented: true,
+        note: "`pnpm ls -g` and `pnpm outdated -g`.",
+    },
+    Coverage {
+        source: SourceId::BunGlobal,
+        platform: "macOS, Linux, Windows",
+        detect: Yes,
+        check: Yes,
+        guide: Yes,
+        apply: No,
+        implemented: true,
+        note: "Bun's global package.json and installed versions, compared with the npm registry.",
+    },
+    Coverage {
+        source: SourceId::CargoInstall,
+        platform: "macOS, Linux, Windows",
+        detect: Yes,
+        check: Yes,
+        guide: Yes,
+        apply: No,
+        implemented: true,
+        note: "`~/.cargo/.crates2.json`, compared with the crates.io index (yanked and pre-release versions skipped). Git and path installs can't be checked.",
+    },
+    Coverage {
+        source: SourceId::Rustup,
+        platform: "macOS, Linux, Windows",
+        detect: Yes,
+        check: Yes,
+        guide: Yes,
+        apply: No,
+        implemented: true,
+        note: "`rustup check`: channel toolchains and rustup itself.",
+    },
+    Coverage {
+        source: SourceId::UvTools,
+        platform: "macOS, Linux, Windows",
+        detect: Yes,
+        check: Yes,
+        guide: Yes,
+        apply: No,
+        implemented: true,
+        note: "uv tool receipts, compared with PyPI. Tools installed from git, a URL or a path can't be checked.",
+    },
+    Coverage {
+        source: SourceId::Pipx,
+        platform: "macOS, Linux, Windows",
+        detect: Yes,
+        check: Yes,
+        guide: Yes,
+        apply: No,
+        implemented: true,
+        note: "`pipx list --json`, compared with PyPI.",
+    },
+    Coverage {
         source: SourceId::MicrosoftStore,
         platform: "Windows",
         detect: Planned,
@@ -117,16 +207,6 @@ pub const MATRIX: &[Coverage] = &[
         apply: No,
         implemented: false,
         note: "",
-    },
-    Coverage {
-        source: SourceId::MacAppStore,
-        platform: "macOS",
-        detect: Partial,
-        check: Planned,
-        guide: Yes,
-        apply: No,
-        implemented: false,
-        note: "Receipts are detected today by the Applications-folder adapter; update checks are planned.",
     },
     Coverage {
         source: SourceId::MacPorts,
@@ -188,14 +268,30 @@ pub const MATRIX: &[Coverage] = &[
         implemented: false,
         note: "Most AppImages carry no trustworthy update feed; detection only.",
     },
-    Coverage {
-        source: SourceId::VendorFeeds,
-        platform: "All",
-        detect: No,
-        check: Planned,
-        guide: Planned,
-        apply: No,
-        implemented: false,
-        note: "Official vendor feeds (e.g. Sparkle appcasts) for apps no package manager tracks.",
-    },
 ];
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_checking_source_is_listed_once() {
+        use crate::model::SourceId;
+        let all = [
+            SourceId::WinGet,
+            SourceId::Homebrew,
+            SourceId::Apt,
+            SourceId::VendorFeeds,
+            SourceId::MacAppStore,
+            SourceId::NpmGlobal,
+            SourceId::PnpmGlobal,
+            SourceId::BunGlobal,
+            SourceId::CargoInstall,
+            SourceId::Rustup,
+            SourceId::UvTools,
+            SourceId::Pipx,
+        ];
+        for s in all {
+            assert!(s.checks_updates());
+            assert_eq!(super::MATRIX.iter().filter(|c| c.source == s).count(), 1, "{s:?}");
+        }
+    }
+}

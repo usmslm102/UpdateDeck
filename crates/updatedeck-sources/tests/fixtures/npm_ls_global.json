@@ -1,0 +1,11 @@
+{
+  "version": "",
+  "name": "lib",
+  "path": "/home/u/.nvm/versions/node/v24.22.1/lib",
+  "dependencies": {
+    "corepack": {"version": "0.36.0", "path": "/home/u/.nvm/versions/node/v24.22.1/lib/node_modules/corepack"},
+    "npm": {"version": "11.19.1", "path": "/home/u/.nvm/versions/node/v24.22.1/lib/node_modules/npm"},
+    "typescript": {"version": "5.9.3", "resolved": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz", "path": "/home/u/.nvm/versions/node/v24.22.1/lib/node_modules/typescript"},
+    "my-cli": {"version": "0.1.0", "resolved": "file:../../../../../projects/my-cli", "link": true, "path": "/home/u/.nvm/versions/node/v24.22.1/lib/node_modules/my-cli"}
+  }
+}

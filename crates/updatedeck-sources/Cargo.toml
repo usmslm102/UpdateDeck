@@ -11,6 +11,12 @@ serde.workspace = true
 serde_json.workspace = true
 plist = "1"
 dirs = "6"
+roxmltree = "0.21.3"
+toml = "1.2.3"
+# HTTPS for online checks. ring (already used by the GUI stack) instead of the
+# default aws-lc provider, which needs cmake/NASM on Windows.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"

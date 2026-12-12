@@ -1,0 +1,5 @@
+{"name":"ripgrep","vers":"14.1.0","deps":[],"cksum":"aa","features":{},"yanked":false}
+{"name":"ripgrep","vers":"14.1.1","deps":[],"cksum":"bb","features":{},"yanked":false}
+{"name":"ripgrep","vers":"15.1.0","deps":[],"cksum":"cc","features":{},"yanked":false}
+{"name":"ripgrep","vers":"15.2.0-rc.1","deps":[],"cksum":"dd","features":{},"yanked":false}
+{"name":"ripgrep","vers":"16.0.0","deps":[],"cksum":"ee","features":{},"yanked":true}

@@ -1,0 +1,4 @@
+{
+  "corepack": {"current": "0.36.0", "wanted": "0.37.0", "latest": "0.37.0", "dependent": "global", "location": "/home/u/.nvm/versions/node/v24.22.1/lib/node_modules/corepack"},
+  "npm": {"current": "11.19.1", "wanted": "12.2.3", "latest": "12.2.3", "dependent": "global", "location": "/home/u/.nvm/versions/node/v24.22.1/lib/node_modules/npm"}
+}

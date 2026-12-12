@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{AppRow, SourceId, SourceStatus, UnixTime};
 
-const FORMAT_VERSION: u32 = 1;
+// 2: rows carry an `area` (Apps or Developer).
+const FORMAT_VERSION: u32 = 2;
 
 /// Summary of one source from the last scan (observations are not kept).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

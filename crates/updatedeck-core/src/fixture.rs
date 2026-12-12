@@ -90,6 +90,7 @@ pub fn rows(count: usize, now: UnixTime) -> Vec<AppRow> {
                 source: checked.then_some(source),
                 source_package_id: checked.then(|| format!("fixture-pkg-{i}")),
                 kind: "Fixture".into(),
+                area: Area::Apps,
                 status,
                 evidence,
                 action,
@@ -106,6 +107,19 @@ pub fn rows(count: usize, now: UnixTime) -> Vec<AppRow> {
             }
         })
         .collect()
+}
+
+/// Like [`rows`], with every fourth row a developer package (for the
+/// Developer view in `--fixture` mode and screenshots).
+pub fn rows_mixed(count: usize, now: UnixTime) -> Vec<AppRow> {
+    let mut v = rows(count, now);
+    for (i, r) in v.iter_mut().enumerate() {
+        if i % 4 == 3 {
+            r.area = Area::Developer;
+            r.kind = "Fixture package".into();
+        }
+    }
+    v
 }
 
 #[cfg(test)]

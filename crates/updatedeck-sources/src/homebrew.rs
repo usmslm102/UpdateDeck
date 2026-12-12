@@ -141,6 +141,7 @@ pub fn formula_observation(f: &Formula) -> Observation {
     let id = f.full_name.clone().unwrap_or_else(|| f.name.clone());
     let mut o = Observation::new(SourceId::Homebrew, format!("formula:{id}"), f.name.clone());
     o.kind = "Formula".into();
+    o.area = Area::Developer;
     o.version_scheme = VersionScheme::HomebrewFormula;
     o.provenance = Some(Provenance::PackageManager(SourceId::Homebrew));
     o.installed_version = f.installed.last().map(|i| i.version.clone());
@@ -381,16 +382,9 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
 /// matches what Homebrew recorded. Brave, for example, reports "158.1.100.62"
 /// while its cask says "1.101.63.0": not comparable.
 fn same_scheme(bundle: &str, cask: &str, recorded: Option<&str>) -> bool {
-    let major = |v: &str| {
-        v.split(|c: char| !c.is_ascii_digit())
-            .find(|s| !s.is_empty())
-            .and_then(|s| s.parse::<u64>().ok())
-    };
-    let close = |a: u64, b: u64| a == b || a.max(b) <= 2 * a.min(b) + 1;
-    match (major(bundle), major(cask)) {
-        (Some(b), Some(c)) => close(b, c) || recorded.and_then(major) == Some(b),
-        _ => false,
-    }
+    use crate::util::{leading_number, same_magnitude};
+    same_magnitude(bundle, cask)
+        || (leading_number(bundle).is_some() && recorded.and_then(leading_number) == leading_number(bundle))
 }
 
 pub fn observations(info: &BrewInfo, appdir: &Path, bundle_reader: &dyn Fn(&Path) -> Option<BundleInfo>) -> Vec<Observation> {

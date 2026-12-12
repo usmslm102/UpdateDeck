@@ -23,6 +23,7 @@ pub mod model;
 pub mod process;
 pub mod reconcile;
 pub mod session;
+pub mod settings;
 pub mod timefmt;
 pub mod version;
 

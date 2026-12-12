@@ -1,0 +1,11 @@
+{
+ "resultCount": 3,
+ "results": [
+  {"kind": "mac-software", "bundleId": "com.example.menubar", "version": "1.13.1", "trackName": "Menu Bar Tidy",
+   "trackViewUrl": "https://apps.apple.com/us/app/menu-bar-tidy/id1?mt=12", "currentVersionReleaseDate": "2026-11-21T19:07:08Z",
+   "releaseNotes": "New in 1.13.1:\n- Redesigned Settings.", "minimumOsVersion": "13.0", "price": 0.0},
+  {"kind": "software", "bundleId": "com.example.chat", "version": "26.48.76", "trackName": "Chat",
+   "trackViewUrl": "https://apps.apple.com/us/app/chat/id2", "currentVersionReleaseDate": "2026-12-10T07:30:00Z"},
+  {"kind": "mac-software", "bundleId": "com.example.notes", "version": "4.2", "trackName": "Notes Plus"}
+ ]
+}

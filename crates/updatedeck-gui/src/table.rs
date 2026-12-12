@@ -15,7 +15,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use updatedeck_core::model::{AppRow, Group, RowStatus};
+use updatedeck_core::model::{AppRow, Area, Group, RowStatus};
 
 /// Which rows a tab shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,10 +32,11 @@ impl Filter {
         Filter::Group(Group::CouldntCheck),
         Filter::All,
     ];
-    pub fn label(self) -> &'static str {
-        match self {
-            Filter::Group(g) => g.label(),
-            Filter::All => "All apps",
+    pub fn label(self, area: Area) -> &'static str {
+        match (self, area) {
+            (Filter::Group(g), _) => g.label(),
+            (Filter::All, Area::Apps) => "All apps",
+            (Filter::All, Area::Developer) => "All packages",
         }
     }
     fn admits(self, row: &AppRow) -> bool {
@@ -58,6 +59,8 @@ const COLUMNS: [(&str, &str, f32); 6] = [
 pub struct AppTable {
     all: Arc<Vec<AppRow>>,
     visible: Vec<usize>,
+    /// Apps or developer packages; the table shows one area at a time.
+    area: Area,
     filter: Filter,
     query: String,
     sort: Option<(usize, ColumnSort)>,
@@ -84,6 +87,7 @@ impl AppTable {
         Self {
             all: Arc::new(Vec::new()),
             visible: Vec::new(),
+            area: Area::Apps,
             filter: Filter::All,
             query: String::new(),
             sort: None,
@@ -115,7 +119,7 @@ impl AppTable {
             .all
             .iter()
             .enumerate()
-            .filter(|(_, r)| self.filter.admits(r))
+            .filter(|(_, r)| r.area == self.area && self.filter.admits(r))
             .filter(|(i, r)| terms.is_empty() || terms.iter().all(|t| self.names_lc[*i].contains(t) || haystack_contains(r, t)))
             .map(|(i, _)| i)
             .collect();
@@ -165,6 +169,9 @@ impl AppTable {
     }
     pub fn set_filter(&mut self, f: Filter) {
         self.filter = f;
+    }
+    pub fn set_area(&mut self, a: Area) {
+        self.area = a;
     }
     pub fn set_query(&mut self, q: String) {
         self.query = q;

@@ -1,0 +1,10 @@
+[
+  {
+    "path": "/home/u/.local/share/pnpm/global/v11",
+    "private": true,
+    "dependencies": {
+      "@pnpm/exe": {"from": "@pnpm/exe", "version": "12.26.0", "path": "/home/u/.local/share/pnpm/global/v11/node_modules/@pnpm/exe"},
+      "local-tool": {"from": "local-tool", "version": "link:../../../projects/local-tool", "path": "/home/u/projects/local-tool"}
+    }
+  }
+]

@@ -257,8 +257,14 @@ fn build_row(
             o.action.clone().unwrap_or_else(|| manual_action(publisher.as_deref())),
         ),
         CheckResult::NotChecked => {
-            if !input.pending.is_empty() {
-                let names: Vec<&str> = input.pending.iter().map(|s| s.label()).collect();
+            let waiting: Vec<&str> = input
+                .pending
+                .iter()
+                .filter(|s| s.areas().contains(&o.area))
+                .map(|s| s.label())
+                .collect();
+            if !waiting.is_empty() {
+                let names = waiting;
                 (
                     RowStatus::Checking,
                     Evidence::Detected,
@@ -267,8 +273,12 @@ fn build_row(
             } else {
                 let mut reason =
                     String::from("No supported update source tracks this app, so UpdateDeck can't tell whether it is current.");
-                if !failed_checkers.is_empty() {
-                    let f: Vec<String> = failed_checkers
+                let relevant: Vec<&&SourceReport> = failed_checkers
+                    .iter()
+                    .filter(|r| r.source.areas().contains(&o.area))
+                    .collect();
+                if !relevant.is_empty() {
+                    let f: Vec<String> = relevant
                         .iter()
                         .map(|r| format!("{} ({})", r.source.label(), r.status.describe()))
                         .collect();
@@ -291,6 +301,7 @@ fn build_row(
         source: checked_by_source.then_some(o.source),
         source_package_id: checked_by_source.then(|| o.native_id.clone()),
         kind: o.kind.clone(),
+        area: o.area,
         status,
         evidence,
         action,

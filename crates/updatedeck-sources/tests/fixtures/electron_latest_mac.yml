@@ -1,0 +1,11 @@
+version: '0.1.15'
+files:
+  - url: App-0.1.15-arm64.zip
+    sha512: AAAA
+    size: 227379378
+  - url: App-0.1.15-arm64.dmg
+    sha512: BBBB
+    size: 235315442
+path: App-0.1.15-arm64.zip
+sha512: AAAA
+releaseDate: '2026-12-08T03:10:46.669Z'

@@ -1,7 +1,9 @@
 //! Developer diagnostic (not a product CLI): run the real platform scan
 //! headless and print per-source timing and group counts.
 //!
-//! `cargo run -p updatedeck-sources --example scan_report [-- --rows]`
+//! `cargo run -p updatedeck-sources --example scan_report [-- --rows] [--offline]`
+//!
+//! Uses the app's saved settings; `--offline` turns every online check off.
 
 use std::time::Instant;
 
@@ -11,10 +13,20 @@ use updatedeck_core::reconcile::{ReconcileInput, group_counts, reconcile};
 
 fn main() {
     let show_rows = std::env::args().any(|a| a == "--rows");
-    let adapters = updatedeck_sources::default_adapters();
+    let mut settings = updatedeck_core::settings::default_path()
+        .map(|p| updatedeck_core::settings::load(&p))
+        .unwrap_or_default();
+    if std::env::args().any(|a| a == "--offline") {
+        settings.online = updatedeck_core::settings::OnlineChecks {
+            app_feeds: false,
+            app_store: false,
+            dev_registries: false,
+        };
+    }
+    let adapters = updatedeck_sources::default_adapters(&settings);
     let mut pending = updatedeck_sources::checking_sources(&adapters);
     let t0 = Instant::now();
-    let handle = start_scan(adapters, 4);
+    let handle = start_scan(adapters, 6);
     let mut reports = Vec::new();
     let mut first_result = None;
     for ev in handle.events.iter() {
@@ -53,9 +65,13 @@ fn main() {
         now: now_unix(),
     });
     println!("reconciled {} rows in {} µs", rows.len(), t1.elapsed().as_micros());
-    let c = group_counts(&rows);
-    for g in Group::ALL {
-        println!("  {:<18} {}", g.label(), c[g as usize]);
+    for area in Area::ALL {
+        let in_area: Vec<AppRow> = rows.iter().filter(|r| r.area == area).cloned().collect();
+        let c = group_counts(&in_area);
+        println!("{} ({} rows)", area.label(), in_area.len());
+        for g in Group::ALL {
+            println!("  {:<18} {}", g.label(), c[g as usize]);
+        }
     }
     println!(
         "time to first source result: {} ms",
@@ -64,7 +80,8 @@ fn main() {
     if show_rows {
         for r in &rows {
             println!(
-                "{:<16} | {:<34} | {:<18} | {:<18} | {:<12} | {:<28} | {}",
+                "{:<9} | {:<16} | {:<34} | {:<18} | {:<18} | {:<16} | {:<28} | {}",
+                r.area.label(),
                 r.status.label(),
                 r.name,
                 r.installed_version.as_deref().unwrap_or("—"),
@@ -73,6 +90,11 @@ fn main() {
                 r.evidence.label(),
                 r.action.label
             );
+            if let RowStatus::CouldntCheck { reason } = &r.status
+                && std::env::args().any(|a| a == "--why")
+            {
+                println!("          why: {reason}");
+            }
         }
     }
 }

@@ -11,6 +11,7 @@ use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
     resizable_panel,
     scroll::ScrollableElement as _,
+    switch::Switch,
     tab::{Tab, TabBar},
     table::{ColumnSort, DataTable, TableEvent, TableState},
     v_flex,
@@ -22,8 +23,9 @@ use updatedeck_core::engine::{ScanEvent, start_scan};
 use updatedeck_core::matrix::{self, Support};
 use updatedeck_core::model::*;
 use updatedeck_core::process::CancelToken;
-use updatedeck_core::reconcile::{ReconcileInput, group_counts, reconcile};
+use updatedeck_core::reconcile::{ReconcileInput, reconcile};
 use updatedeck_core::session::{ScanSession, SourceState};
+use updatedeck_core::settings::{self, Settings};
 use updatedeck_core::{fixture, timefmt};
 
 use crate::details;
@@ -32,7 +34,18 @@ use crate::table::{AppTable, Filter};
 
 actions!(
     updatedeck,
-    [CheckNow, CancelScan, FocusSearch, ToggleTheme, NextTab, PrevTab, ShowSources]
+    [
+        CheckNow,
+        CancelScan,
+        FocusSearch,
+        ToggleTheme,
+        NextTab,
+        PrevTab,
+        ShowSources,
+        ShowApps,
+        ShowDeveloper,
+        OpenSettings
+    ]
 );
 
 /// `cmd-` on macOS, `ctrl-` elsewhere.
@@ -55,6 +68,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-tab", NextTab, Some("Dashboard")),
         KeyBinding::new("ctrl-shift-tab", PrevTab, Some("Dashboard")),
         KeyBinding::new(primary_mod!("i"), ShowSources, Some("Dashboard")),
+        KeyBinding::new(primary_mod!("1"), ShowApps, Some("Dashboard")),
+        KeyBinding::new(primary_mod!("2"), ShowDeveloper, Some("Dashboard")),
+        KeyBinding::new(primary_mod!(","), OpenSettings, Some("Dashboard")),
     ]);
 }
 
@@ -81,8 +97,14 @@ pub struct Dashboard {
     search: Entity<InputState>,
     filter: Filter,
     user_picked_tab: bool,
-    counts: [usize; 4],
-    total: usize,
+    /// Apps or developer packages.
+    area: Area,
+    user_picked_area: bool,
+    /// Group counts and totals per area.
+    area_counts: [[usize; 4]; 2],
+    area_totals: [usize; 2],
+    settings: Settings,
+    settings_path: Option<std::path::PathBuf>,
     selected: Option<AppRow>,
     origin: DataOrigin,
     sources: Vec<SourceSummary>,
@@ -132,14 +154,31 @@ impl Dashboard {
         } else {
             None
         };
+        // Fixture and smoke-test runs never read or write the user's settings.
+        let settings_path = if opts.fixture_rows.is_none() && !opts.smoke_test {
+            settings::default_path()
+        } else {
+            None
+        };
+        let settings = match &settings_path {
+            Some(p) => settings::load(p),
+            None => Settings {
+                online_notice_seen: true,
+                ..Default::default()
+            },
+        };
         let mut this = Self {
             focus,
             table,
             search,
             filter: Filter::All,
             user_picked_tab: false,
-            counts: [0; 4],
-            total: 0,
+            area: Area::Apps,
+            user_picked_area: false,
+            area_counts: [[0; 4]; 2],
+            area_totals: [0; 2],
+            settings,
+            settings_path,
             selected: None,
             origin: DataOrigin::Empty,
             sources: Vec::new(),
@@ -157,7 +196,12 @@ impl Dashboard {
         this.metrics = std::mem::take(&mut metrics);
         // Last known inventory first: no package manager or network involved.
         if let Some(n) = opts.fixture_rows {
-            let rows = fixture::rows(n, now_unix());
+            // The smoke test keeps all 5,000 rows in one view.
+            let rows = if opts.smoke_test {
+                fixture::rows(n, now_unix())
+            } else {
+                fixture::rows_mixed(n, now_unix())
+            };
             this.metrics.fixture_rows = Some(n);
             this.origin = DataOrigin::Fixture(n);
             this.set_rows(rows, cx);
@@ -199,26 +243,54 @@ impl Dashboard {
 
     // ----------------------------------------------------------------- data
 
+    fn counts(&self) -> [usize; 4] {
+        self.area_counts[self.area as usize]
+    }
+    fn total(&self) -> usize {
+        self.area_totals[self.area as usize]
+    }
+
+    /// The tab to open on: the most important non-empty group.
+    fn auto_filter(&self) -> Filter {
+        let c = self.counts();
+        if c[0] > 0 {
+            Filter::Group(Group::Security)
+        } else if c[1] > 0 {
+            Filter::Group(Group::Other)
+        } else {
+            Filter::All
+        }
+    }
+
     fn set_rows(&mut self, rows: Vec<AppRow>, cx: &mut Context<Self>) {
-        self.counts = group_counts(&rows);
-        self.total = rows.len();
+        for area in Area::ALL {
+            let in_area: Vec<&AppRow> = rows.iter().filter(|r| r.area == area).collect();
+            let mut c = [0usize; 4];
+            for r in &in_area {
+                c[r.group() as usize] += 1;
+            }
+            self.area_counts[area as usize] = c;
+            self.area_totals[area as usize] = in_area.len();
+        }
         self.metrics.rows = rows.len();
+        if !self.user_picked_area {
+            // Open on whichever view has something; prefer Apps.
+            let apps = self.area_totals[Area::Apps as usize];
+            let dev = self.area_totals[Area::Developer as usize];
+            self.area = if apps == 0 && dev > 0 { Area::Developer } else { Area::Apps };
+        }
         if !self.user_picked_tab {
-            self.filter = if self.counts[0] > 0 {
-                Filter::Group(Group::Security)
-            } else if self.counts[1] > 0 {
-                Filter::Group(Group::Other)
-            } else {
-                Filter::All
-            };
+            self.filter = self.auto_filter();
         }
         let filter = self.filter;
+        let area = self.area;
         let rows = Arc::new(rows);
         self.table.update(cx, |t, cx| {
             AppTable::update(
                 t,
                 |d| {
                     d.set_rows(rows);
+                    d.set_area(area);
                     d.set_filter(filter);
                 },
                 cx,
@@ -250,6 +322,40 @@ impl Dashboard {
         }
     }
 
+    fn set_area(&mut self, area: Area, cx: &mut Context<Self>) {
+        self.area = area;
+        self.user_picked_area = true;
+        // Each view opens on its own most important group.
+        self.user_picked_tab = false;
+        self.filter = self.auto_filter();
+        let filter = self.filter;
+        self.table.update(cx, |t, cx| {
+            AppTable::update(
+                t,
+                |d| {
+                    d.set_area(area);
+                    d.set_filter(filter);
+                },
+                cx,
+            )
+        });
+        self.sync_selection(cx);
+        cx.notify();
+    }
+
+    fn save_settings(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.settings_path.clone() {
+            let s = self.settings;
+            cx.background_spawn(async move {
+                if let Err(e) = settings::save(&path, &s) {
+                    eprintln!("could not save settings: {e}");
+                }
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
     fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.filter = filter;
         self.table
@@ -267,12 +373,12 @@ impl Dashboard {
         if self.scanning() {
             return;
         }
-        let adapters = updatedeck_sources::default_adapters();
+        let adapters = updatedeck_sources::default_adapters(&self.settings);
         if adapters.is_empty() {
             return;
         }
         let ids: Vec<SourceId> = adapters.iter().map(|a| a.id()).collect();
-        let (rx, cancel) = start_scan(adapters, 4).into_parts();
+        let (rx, cancel) = start_scan(adapters, 6).into_parts();
         self.session = Some(ScanSession::new(&ids));
         self.cancel = Some(cancel);
         self.metrics.scan_started = Some(Instant::now());
@@ -510,11 +616,9 @@ impl Dashboard {
                 let _ = this.update(cx, |this, cx| {
                     let d = this.table.read(cx).delegate();
                     let compute = (d.rebuilds > before).then_some(d.last_refilter.as_secs_f64() * 1000.0);
-                    this.metrics.smoke.push((
-                        name.to_string(),
-                        frame.map(|d| d.as_secs_f64() * 1000.0).unwrap_or(-1.0),
-                        compute,
-                    ));
+                    this.metrics
+                        .smoke
+                        .push((name.to_string(), frame.map(|d| d.as_secs_f64() * 1000.0), compute));
                 });
                 cx.background_executor().timer(Duration::from_millis(150)).await;
             }
@@ -554,14 +658,29 @@ impl Dashboard {
                     }),
                 ),
                 (
-                    "04-theme-toggled",
+                    "04-developer",
+                    Box::new(move |d, w, cx| {
+                        d.set_area(Area::Developer, cx);
+                        select_first(d, w, cx);
+                    }),
+                ),
+                (
+                    "05-theme-toggled",
                     Box::new(|d, w, cx| {
+                        d.set_area(Area::Apps, cx);
                         d.user_picked_tab = true;
                         d.set_filter(Filter::Group(Group::Other), cx);
                         d.toggle_theme(w, cx);
                     }),
                 ),
-                ("05-sources", Box::new(|d, w, cx| d.open_sources_dialog(w, cx))),
+                ("06-sources", Box::new(|d, w, cx| d.open_sources_dialog(w, cx))),
+                (
+                    "07-settings",
+                    Box::new(|d, w, cx| {
+                        w.close_all_dialogs(cx);
+                        d.open_settings_dialog(w, cx);
+                    }),
+                ),
             ];
             for (name, step) in steps {
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -569,7 +688,16 @@ impl Dashboard {
                     window.refresh();
                     cx.notify();
                 });
-                cx.background_executor().timer(Duration::from_millis(700)).await;
+                // A background window isn't redrawn on its own, so pump frames
+                // over time to let animations (tab underline, dialogs) finish.
+                for _ in 0..10 {
+                    cx.background_executor().timer(Duration::from_millis(80)).await;
+                    #[cfg(feature = "screenshots")]
+                    let _ = cx.update(|window, cx| {
+                        window.refresh();
+                        window.draw(cx).clear(cx);
+                    });
+                }
                 let dir = dir.clone();
                 let _ = cx.update(move |window, _cx| {
                     // A background window may not be redrawn between steps, so draw explicitly.
@@ -633,8 +761,8 @@ impl Dashboard {
                     .px_2()
                     .py_1()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(cell("Source".into(), 190.))
-                    .child(cell("Platform".into(), 90.))
+                    .child(cell("Source".into(), 170.))
+                    .child(cell("Platform".into(), 160.))
                     .child(cell("Detect".into(), 70.))
                     .child(cell("Check".into(), 70.))
                     .child(cell("Guide".into(), 70.))
@@ -651,19 +779,19 @@ impl Dashboard {
                         .border_color(border)
                         .child(
                             h_flex()
-                                .child(cell(c.source.label().into(), 190.))
-                                .child(cell(c.platform.into(), 90.))
+                                .child(cell(c.source.label().into(), 170.))
+                                .child(cell(c.platform.into(), 160.))
                                 .child(cell(s(c.detect), 70.))
                                 .child(cell(s(c.check), 70.))
                                 .child(cell(s(c.guide), 70.))
                                 .child(cell(s(c.apply), 60.))
-                                .child(cell(if c.implemented { "In v0.1".into() } else { "Roadmap".into() }, 110.)),
+                                .child(cell(if c.implemented { "Available".into() } else { "Roadmap".into() }, 90.)),
                         )
                         .when(!c.note.is_empty(), |el| el.child(div().text_xs().text_color(muted).child(c.note))),
                 );
             }
             body = body.child(grid);
-            dialog.title("Sources and coverage").w(px(760.)).child(div().id("sources-body").max_h(px(560.)).overflow_y_scrollbar().child(body))
+            dialog.title("Sources and coverage").w(px(840.)).child(div().id("sources-body").max_h(px(560.)).overflow_y_scrollbar().child(body))
         });
     }
 
@@ -725,6 +853,14 @@ impl Dashboard {
                     .on_click(cx.listener(|this, _, window, cx| this.open_sources_dialog(window, cx))),
             )
             .child(
+                Button::new("settings")
+                    .ghost()
+                    .icon(IconName::Settings)
+                    .tooltip("Online checks and other settings (⌘/Ctrl+,)")
+                    .accessibility_label("Settings")
+                    .on_click(cx.listener(|this, _, window, cx| this.open_settings_dialog(window, cx))),
+            )
+            .child(
                 Button::new("theme")
                     .ghost()
                     .icon(if dark { IconName::Sun } else { IconName::Moon })
@@ -774,22 +910,45 @@ impl Dashboard {
                 .on_click(cx.listener(|this, _, window, cx| this.open_sources_dialog(window, cx)))
                 .into_any_element()
         };
+        // Sources that don't apply here (tool not installed) share one chip.
+        let mut not_here: Vec<String> = Vec::new();
+        let is_not_here =
+            |sum: &SourceSummary| matches!(&sum.status, SourceStatus::Unavailable { reason } if !reason.contains("Settings"));
         if let Some(session) = &self.session {
             for (ix, (s, st)) in session.sources.iter().enumerate() {
                 let (label, tip, icon, loading) = match st {
                     SourceState::Waiting => (format!("{}: waiting", s.label()), "Not started yet".to_string(), None, false),
                     SourceState::Running { step } => (format!("{}: checking", s.label()), step.clone(), None, true),
+                    SourceState::Done(sum) if is_not_here(sum) => {
+                        not_here.push(format!("{}: {}", s.label(), sum.status.describe()));
+                        continue;
+                    }
                     SourceState::Done(sum) => done_chip(sum),
                 };
                 chips.push(mk(ix, label, tip, icon, loading, cx));
             }
         } else {
             for (ix, sum) in self.sources.iter().enumerate() {
+                if is_not_here(sum) {
+                    not_here.push(format!("{}: {}", sum.source.label(), sum.status.describe()));
+                    continue;
+                }
                 let (label, tip, icon, loading) = done_chip(sum);
                 chips.push(mk(ix, label, tip, icon, loading, cx));
             }
         }
-        if chips.is_empty() && updatedeck_sources::default_adapters().is_empty() {
+        if !not_here.is_empty() {
+            let n = not_here.len();
+            chips.push(mk(
+                999,
+                format!("{n} not used on this computer"),
+                not_here.join("\n"),
+                Some(IconName::Ban),
+                false,
+                cx,
+            ));
+        }
+        if chips.is_empty() && self.session.is_none() && self.sources.is_empty() && self.total() == 0 {
             chips.push(
                 div()
                     .text_sm()
@@ -842,7 +1001,7 @@ impl Dashboard {
     }
 
     fn render_summary(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let [sec, other, ok, cant] = self.counts;
+        let [sec, other, ok, cant] = self.counts();
         let mut parts = Vec::new();
         if sec > 0 {
             parts.push(format!("{sec} security update{}", if sec == 1 { "" } else { "s" }));
@@ -850,8 +1009,11 @@ impl Dashboard {
         if other > 0 {
             parts.push(format!("{other} other update{}", if other == 1 { "" } else { "s" }));
         }
-        let headline = if self.total == 0 {
-            "No results yet.".to_string()
+        let headline = if self.total() == 0 {
+            match self.area {
+                Area::Apps => "No apps found yet.".to_string(),
+                Area::Developer => "No developer packages found yet.".to_string(),
+            }
         } else if parts.is_empty() {
             "No updates found.".to_string()
         } else {
@@ -869,10 +1031,10 @@ impl Dashboard {
         let selected = Filter::TABS.iter().position(|f| *f == self.filter).unwrap_or(4);
         let tabs = Filter::TABS.iter().map(|f| {
             let n = match f {
-                Filter::Group(g) => self.counts[*g as usize],
-                Filter::All => self.total,
+                Filter::Group(g) => self.counts()[*g as usize],
+                Filter::All => self.total(),
             };
-            Tab::new().label(format!("{} ({n})", f.label()))
+            Tab::new().label(format!("{} ({n})", f.label(self.area)))
         });
         TabBar::new("groups")
             .underline()
@@ -883,6 +1045,130 @@ impl Dashboard {
                 this.user_picked_tab = true;
                 this.set_filter(Filter::TABS[*ix], cx);
             }))
+    }
+
+    /// Apps | Developer switch, with the number of updates in each.
+    fn render_area_switch(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let tabs = Area::ALL.iter().map(|a| {
+            let c = self.area_counts[*a as usize];
+            let updates = c[0] + c[1];
+            let total = self.area_totals[*a as usize];
+            let label = if updates > 0 {
+                format!("{} · {total} · {updates} to update", a.label())
+            } else {
+                format!("{} · {total}", a.label())
+            };
+            Tab::new().label(label)
+        });
+        h_flex().px_4().pb_2().child(
+            TabBar::new("areas")
+                .segmented()
+                .selected_index(self.area as usize)
+                .children(tabs)
+                .on_click(cx.listener(|this, ix: &usize, _, cx| this.set_area(Area::ALL[*ix], cx))),
+        )
+    }
+
+    /// One-time notice about online checks.
+    fn render_online_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.settings.online_notice_seen {
+            return None;
+        }
+        let theme = cx.theme();
+        Some(
+            h_flex()
+                .mx_4()
+                .mb_2()
+                .px_3()
+                .py_2()
+                .gap_3()
+                .rounded_md()
+                .text_sm()
+                .bg(theme.info.opacity(0.12))
+                .border_1()
+                .border_color(theme.info)
+                .child(div().flex_1().child(
+                    "UpdateDeck also checks online now: the update feeds your apps declare, App Store listings, and developer package registries (npm, PyPI, crates.io, Rust). Each request asks only for version information from the place that publishes that app or package. Nothing is ever downloaded or installed.",
+                ))
+                .child(
+                    Button::new("notice-settings")
+                        .small()
+                        .outline()
+                        .label("Settings…")
+                        .on_click(cx.listener(|this, _, window, cx| this.open_settings_dialog(window, cx))),
+                )
+                .child(
+                    Button::new("notice-ok")
+                        .small()
+                        .primary()
+                        .label("Got it")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.settings.online_notice_seen = true;
+                            this.save_settings(cx);
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn open_settings_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let me = cx.entity();
+        // Opening Settings counts as having seen the notice.
+        if !self.settings.online_notice_seen {
+            self.settings.online_notice_seen = true;
+            self.save_settings(cx);
+        }
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let current = me.read(cx).settings.online;
+            let muted = cx.theme().muted_foreground;
+            type Setter = fn(&mut settings::OnlineChecks, bool);
+            let row = |id: &'static str, label: &'static str, desc: &'static str, on: bool, set: Setter| {
+                let me = me.clone();
+                v_flex()
+                    .gap_1()
+                    .child(
+                        Switch::new(id)
+                            .checked(on)
+                            .label(label)
+                            .on_click(move |v: &bool, _, cx| {
+                                let v = *v;
+                                me.update(cx, |this, cx| {
+                                    set(&mut this.settings.online, v);
+                                    this.save_settings(cx);
+                                });
+                            }),
+                    )
+                    .child(div().pl(px(44.)).text_sm().text_color(muted).child(desc))
+            };
+            let body = v_flex()
+                .gap_4()
+                .child(div().text_sm().child(
+                    "UpdateDeck is read-only: it never downloads or installs anything. These checks only ask for version information. Turn one off and the apps it covers show as \"Couldn't check\" with the reason.",
+                ))
+                .child(row(
+                    "set-feeds",
+                    "App update feeds",
+                    "Reads the update feed an app declares itself (Sparkle appcasts, Electron update files on GitHub or the vendor's server), the same feed the app's own updater uses.",
+                    current.app_feeds,
+                    |o, v| o.app_feeds = v,
+                ))
+                .child(row(
+                    "set-store",
+                    "Mac App Store",
+                    "Looks up the current App Store version of apps installed from the App Store (Apple's public lookup, by app identifier).",
+                    current.app_store,
+                    |o, v| o.app_store = v,
+                ))
+                .child(row(
+                    "set-dev",
+                    "Developer packages",
+                    "Asks npm, pnpm, PyPI, crates.io and the Rust release servers for the newest versions of your global packages and toolchains. npm and pnpm use your own registry settings.",
+                    current.dev_registries,
+                    |o, v| o.dev_registries = v,
+                ))
+                .child(div().text_sm().text_color(muted).child("Changes apply the next time you check."));
+            dialog.title("Settings").w(px(560.)).child(body)
+        });
     }
 
     fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -990,7 +1276,7 @@ impl Render for Dashboard {
                 eprintln!(
                     "[updatedeck] first render after {:?} ({} rows)",
                     self.metrics.first_render.unwrap(),
-                    self.total
+                    self.area_totals.iter().sum::<usize>()
                 );
             }
         }
@@ -1016,12 +1302,17 @@ impl Render for Dashboard {
             .on_action(cx.listener(|this, _: &NextTab, _, cx| this.cycle_tab(1, cx)))
             .on_action(cx.listener(|this, _: &PrevTab, _, cx| this.cycle_tab(-1, cx)))
             .on_action(cx.listener(|this, _: &ShowSources, window, cx| this.open_sources_dialog(window, cx)))
+            .on_action(cx.listener(|this, _: &ShowApps, _, cx| this.set_area(Area::Apps, cx)))
+            .on_action(cx.listener(|this, _: &ShowDeveloper, _, cx| this.set_area(Area::Developer, cx)))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings_dialog(window, cx)))
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(self.render_header(cx))
             .child(self.render_sources_strip(cx))
+            .children(self.render_online_notice(cx))
             .children(self.render_banner(cx))
+            .child(self.render_area_switch(cx))
             .child(self.render_summary(cx))
             .child(self.render_tabs(cx))
             .child(
