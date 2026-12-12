@@ -571,7 +571,14 @@ impl Dashboard {
                 });
                 cx.background_executor().timer(Duration::from_millis(700)).await;
                 let dir = dir.clone();
-                let _ = this.update_in(cx, move |_, window, _| {
+                let _ = cx.update(move |window, _cx| {
+                    // A background window may not be redrawn between steps, so draw explicitly.
+                    // Twice: some elements (tab underline, dialog layer) settle a frame later.
+                    #[cfg(feature = "screenshots")]
+                    for _ in 0..2 {
+                        window.refresh();
+                        window.draw(_cx).clear(_cx);
+                    }
                     #[cfg(feature = "screenshots")]
                     match window.render_to_image() {
                         Ok(img) => {
