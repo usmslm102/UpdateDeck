@@ -396,19 +396,20 @@ impl SourceAdapter for UvTools {
     }
 }
 
-/// Whether a pip requirement points somewhere other than the package index:
-/// a URL, VCS, local path or `name @ url`. A plain name with a version pin
-/// (`black==24.1.0`, `ruff>=0.5`) is a PyPI install.
+/// Whether a pip requirement points somewhere other than the package index.
+/// Only a plainly named requirement counts as an index install: it starts
+/// with a letter or digit and has no `/`, `\\`, `:` or `@` (so no URL, VCS
+/// link, `name @ url`, relative, home, absolute or Windows path), and isn't
+/// an archive. `black==24.1.0`, `ruff>=0.5` and `httpie[socks]` are index
+/// installs; `../tool`, `projects/tool`, `C:\\src\\tool` and `.` aren't.
 pub fn spec_is_non_index(spec: &str) -> bool {
     let s = spec.trim();
-    s.contains("://")
-        || s.contains(" @ ")
-        || ["git+", "hg+", "svn+", "bzr+", "file:", "/", "./", "../", "~"]
+    let named = s.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && !s.contains(['/', '\\', ':', '@'])
+        && ![".whl", ".tar.gz", ".zip", ".tar.bz2", ".tgz"]
             .iter()
-            .any(|p| s.starts_with(p))
-        || s.ends_with(".whl")
-        || s.ends_with(".tar.gz")
-        || s.ends_with(".zip")
+            .any(|ext| s.to_ascii_lowercase().ends_with(ext));
+    !named
 }
 
 /// `pipx list --json`.
@@ -579,6 +580,30 @@ mod tests {
         assert!(!spec_is_non_index("httpie"));
         assert!(spec_is_non_index("mytool @ https://example.com/mytool.whl"));
         assert!(spec_is_non_index("./local/project"));
+        for path in [
+            "../internal-tool",
+            "projects/internal-tool",
+            r"C:\src\tool",
+            r"src\tool",
+            ".",
+            "..",
+            "~/tool",
+            "/opt/tool",
+            "tool-1.0.tar.gz",
+            "Tool-1.0-py3-none-any.WHL",
+            "git+https://g.example/t.git",
+            "t @ file:///x",
+        ] {
+            assert!(spec_is_non_index(path), "{path}");
+        }
+        for named in [
+            "black==24.1.0",
+            "httpie[socks]",
+            "ruff >=0.5, <1",
+            "pkg; python_version >= '3.9'",
+        ] {
+            assert!(!spec_is_non_index(named), "{named}");
+        }
         let private = r#"{"venvs":{"inhouse":{"metadata":{"main_package":{"package":"inhouse","package_or_url":"inhouse","package_version":"1.0","pip_args":["--index-url","https://pkgs.example.com/simple"]}}}}}"#;
         assert!(parse_pipx(private).unwrap()[0].unsure_index.is_some());
     }
