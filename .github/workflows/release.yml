@@ -103,7 +103,7 @@ jobs:
           |---|---|
           | macOS 11+ (Apple silicon and Intel) | \`UpdateDeck-$VERSION-macos-universal.dmg\` (or \`.zip\`) |
           | Windows 10/11 x64 | \`UpdateDeck-$VERSION-windows-x64-setup.exe\` (or the portable \`.zip\`) |
-          | Ubuntu / Debian x64 | \`updatedeck_${VERSION//-/\~}_amd64.deb\` (or the \`.tar.gz\`) |
+          | Ubuntu / Debian x64 | \`updatedeck_${VERSION}_amd64.deb\` (or the \`.tar.gz\`) |
 
           Check a download with \`sha256sum -c SHA256SUMS.txt --ignore-missing\` (macOS: \`shasum -a 256 -c SHA256SUMS.txt --ignore-missing\`).
 

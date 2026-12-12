@@ -152,7 +152,8 @@ Description: Read-only control panel for software updates
  UpdateDeck shows which apps, system packages and developer tools have
  updates, why, and how to install them. It never installs anything itself.
 CONTROL
-    deb="updatedeck_${debver}_amd64.deb"
+    # The file name keeps the tag's "-": GitHub renames "~" in uploaded assets.
+    deb="updatedeck_${version}_amd64.deb"
     dpkg-deb --root-owner-group --build "$root" "dist/$deb"
     dpkg-deb --info "dist/$deb" | sed -n '/Package:/,/Description:/p'
     made+=("$deb")
