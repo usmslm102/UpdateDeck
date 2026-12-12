@@ -9,6 +9,11 @@
 //! * `--no-auto-scan`      don't start a scan on launch
 //! * `--screenshots <dir>` (feature `screenshots`) render a UI tour to PNGs, quit
 
+// Release builds on Windows are GUI apps: no console window opens with them.
+// (Development flags that print to stderr are for debug builds or
+// `--metrics-out`.)
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod dashboard;
 mod details;
 mod metrics;
@@ -74,6 +79,8 @@ fn main() {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(900.), px(560.))),
+            // Matches the Linux .desktop file, so the dock shows its icon.
+            app_id: Some("updatedeck".into()),
             titlebar: Some(TitlebarOptions {
                 title: Some("UpdateDeck".into()),
                 ..Default::default()

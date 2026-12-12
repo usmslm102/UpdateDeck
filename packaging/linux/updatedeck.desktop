@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=UpdateDeck
+GenericName=Software Updates
+Comment=See which apps and developer tools have updates, without installing anything
+Exec=updatedeck
+Icon=updatedeck
+Terminal=false
+Categories=System;Utility;
+Keywords=update;upgrade;apt;packages;npm;
+StartupWMClass=updatedeck

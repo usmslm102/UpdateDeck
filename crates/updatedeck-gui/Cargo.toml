@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+build = "build.rs"
+
 [[bin]]
 name = "updatedeck"
 path = "src/main.rs"
@@ -20,6 +22,10 @@ gpui-kit = "=0.13.0"
 memory-stats = "1"
 
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+# Windows only: embeds the app icon and version details in UpdateDeck.exe.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1.34"
 
 [features]
 # Development only: `--screenshots <dir>` renders the window offscreen to PNGs

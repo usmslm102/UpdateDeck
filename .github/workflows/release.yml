@@ -1,0 +1,122 @@
+name: Release
+
+# Push a version tag to publish a GitHub Release with installers for every
+# platform:
+#
+#   git tag v0.1.0-alpha.1 && git push origin v0.1.0-alpha.1
+#
+# Tags with a pre-release label (anything after `-`) become pre-releases.
+# To re-run for an existing tag, run this workflow from the Actions tab and
+# pick the tag under "Use workflow from".
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - id: v
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$REF_TYPE" != tag ]]; then
+            echo "::error::Run this workflow from a version tag (v1.2.3 or v1.2.3-beta.1)."
+            exit 1
+          fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Tag $TAG isn't a version (v1.2.3 or v1.2.3-beta.1)."
+            exit 1
+          fi
+          version="${TAG#v}"
+          cargo_version=$(awk -F'"' '/^version = / {print $2; exit}' Cargo.toml)
+          if [[ "${version%%-*}" != "${cargo_version%%-*}" ]]; then
+            echo "::error::Tag $TAG doesn't match Cargo.toml's version $cargo_version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+
+  # The same checks and builds as every push (fmt, clippy, tests, smoke test,
+  # dependency audit), plus the universal Mac app and the installers.
+  build:
+    name: Build
+    needs: check
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      universal_macos: true
+
+  publish:
+    name: Publish the release
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The only job that can write to the repository: it creates the release.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: UpdateDeck-*
+          path: dist
+          merge-multiple: true
+
+      - name: Verify checksums and combine them
+        working-directory: dist
+        run: |
+          ls -la
+          cat SHA256SUMS-*.txt | sort -k2 > SHA256SUMS.txt
+          rm SHA256SUMS-*.txt
+          sha256sum -c SHA256SUMS.txt
+          for want in '*.dmg' '*-setup.exe' '*-portable.zip' '*.deb' '*.tar.gz'; do
+            compgen -G "$want" > /dev/null || { echo "::error::No $want was built."; exit 1; }
+          done
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.check.outputs.version }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          cat > notes.md <<NOTES
+          ## Downloads
+
+          | Platform | File |
+          |---|---|
+          | macOS 11+ (Apple silicon and Intel) | \`UpdateDeck-$VERSION-macos-universal.dmg\` (or \`.zip\`) |
+          | Windows 10/11 x64 | \`UpdateDeck-$VERSION-windows-x64-setup.exe\` (or the portable \`.zip\`) |
+          | Ubuntu / Debian x64 | \`updatedeck_${VERSION//-/\~}_amd64.deb\` (or the \`.tar.gz\`) |
+
+          Check a download with \`sha256sum -c SHA256SUMS.txt --ignore-missing\` (macOS: \`shasum -a 256 -c SHA256SUMS.txt --ignore-missing\`).
+
+          **These builds aren't notarized or code-signed yet.**
+          - macOS: the first time, right-click UpdateDeck in Applications and choose **Open**, or allow it under System Settings → Privacy & Security.
+          - Windows: SmartScreen may warn; choose **More info → Run anyway**.
+
+          UpdateDeck is read-only: it never downloads or installs updates. See the README for exactly what each online check sends.
+          NOTES
+          flags=(--title "UpdateDeck $VERSION" --notes-file notes.md --generate-notes --verify-tag)
+          [[ "$PRERELEASE" == true ]] && flags+=(--prerelease)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* "${flags[@]}" --repo "$GITHUB_REPOSITORY"
+          fi

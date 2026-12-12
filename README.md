@@ -36,17 +36,21 @@ For each app it points you to the right updater: the package manager command (wh
 
 The screenshots use built-in synthetic fixture data (`--fixture 400`), not a scan of a real machine. The fixture banner says so in the app too.
 
-## Preview builds
+## Downloads
 
-Sign in to GitHub, open the [CI workflow](https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml), and choose a successful run on `main`. In **Artifacts**, download the matching UpdateDeck bundle and extract the outer ZIP. Check the inner archive against the included SHA-256 file before unpacking it. These are temporary developer builds. They expire under the repository’s Actions retention policy.
+Releases are on the [Releases page](https://github.com/usmslm102/UpdateDeck/releases). No sign-in is needed. Each one has:
 
-| Platform | Archive | Notes |
+| Platform | File | Notes |
 |---|---|---|
-| macOS on Apple silicon | `UpdateDeck-macos-arm64.zip` | App bundle, ad hoc signed, without Apple notarization |
-| Ubuntu 24.04 x64 | `UpdateDeck-ubuntu-24.04-x86_64.tar.gz` | Desktop executable, needs system libraries and Vulkan |
-| Windows x64 | `UpdateDeck-windows-x86_64.zip` | Experimental unsigned executable |
+| macOS 11 or later, Apple silicon and Intel | `UpdateDeck-<version>-macos-universal.dmg` (or `.zip`) | Drag UpdateDeck to Applications. Ad hoc signed, not notarized: the first time, right-click the app and choose **Open** |
+| Windows 10/11 x64 | `UpdateDeck-<version>-windows-x64-setup.exe` | Installs for your user account without an admin prompt. Unsigned, so SmartScreen may warn. A portable `.zip` is there too |
+| Ubuntu / Debian x64 | `updatedeck_<version>_amd64.deb` | `sudo apt install ./updatedeck_<version>_amd64.deb`. Needs Vulkan (Mesa's drivers are recommended). A portable `.tar.gz` is there too |
 
-If your system blocks a preview binary, build from source instead. Checksums detect corruption and are distributed alongside the archives. They do not authenticate the publisher.
+`SHA256SUMS.txt` lists every file's checksum. Checksums catch a damaged download; they don't prove who published it.
+
+**Making a release.** Push a version tag that matches `Cargo.toml`'s version, for example `git tag v0.1.0-alpha.1 && git push origin v0.1.0-alpha.1`. [`release.yml`](.github/workflows/release.yml) then runs the full CI (formatting, Clippy, tests, smoke test, dependency audit) and builds a universal Mac app, the installers and the Linux packages, then publishes them with checksums. Tags with a pre-release label (`-alpha.1`) become pre-releases.
+
+**Between releases**, every push to `main` builds the same kinds of files as [CI artifacts](https://github.com/usmslm102/UpdateDeck/actions/workflows/ci.yml) (GitHub sign-in needed; they expire). Those Mac builds are Apple silicon only.
 
 ## Running it
 
