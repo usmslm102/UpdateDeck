@@ -7,7 +7,7 @@ UpdateDeck is a fast, local-first control panel for software updates on Windows,
 - which updates are security fixes;
 - the one safe thing to do next for each app.
 
-It covers apps (package managers, the Applications folder, the update feeds apps declare, the App Store) and, in a separate **Developer** view, developer packages: Homebrew formulae, global npm/pnpm/Bun packages, `cargo install` crates, rustup toolchains, and uv/pipx tools.
+It covers apps (package managers, the Applications folder, the update feeds apps declare, the App Store, Homebrew's public app catalog, and the GitHub releases of apps you link) and, in a separate **Developer** view, developer packages: Homebrew formulae, global npm/pnpm/Bun packages, `cargo install` crates, rustup toolchains, and uv/pipx tools.
 
 It explains everything in plain language, so you don't need to know what a package manager is.
 
@@ -69,7 +69,7 @@ There's also a developer diagnostic that runs the real scan headlessly and print
 cargo run --release -p updatedeck-sources --example scan_report -- --rows
 ```
 
-Add `--offline` to turn off every online check, or `--why` to print the reason behind each row's status.
+Add `--offline` to turn off every online check, or `--why` to print the reason behind each row's status. `--suggest-github` lists the GitHub repositories installed apps name themselves.
 
 It isn't a product CLI; that is out of scope for v0.1.
 
@@ -86,6 +86,8 @@ Keyboard shortcuts (⌘ on macOS, Ctrl elsewhere):
 | ⌘1 / ⌘2 | Apps view / Developer view |
 | ⌘, | Settings (online checks) |
 
+The header has a single status line ("Checked 2 minutes ago", or progress while checking). A warning appears there only when a source fails. Each source's status and notes are under **Sources** (ⓘ).
+
 The arrow keys move through the table, and the selected row's details appear in the side panel. The default theme follows the system appearance.
 
 ## How it works
@@ -95,8 +97,9 @@ crates/
   updatedeck-core     platform-independent: model, version comparison, scan engine,
                       reconciliation, session, cache, coverage matrix, fixtures
   updatedeck-sources  one adapter per source (WinGet, Windows installed apps, Homebrew,
-                      macOS app bundles, app update feeds, Mac App Store, APT, npm,
-                      pnpm, Bun, cargo, rustup, uv, pipx), behind the SourceAdapter trait
+                      macOS app bundles, app update feeds, Mac App Store, Homebrew's
+                      app catalog, GitHub releases, APT, npm, pnpm, Bun, cargo, rustup,
+                      uv, pipx), behind the SourceAdapter trait
   updatedeck-gui      the GPUI desktop app; the only crate that depends on gpui-kit
 ```
 
@@ -118,12 +121,14 @@ crates/
 
 ### Online checks and privacy
 
-Package managers answer from their own local catalogs. Three kinds of check contact the network directly. Each can be turned off in **Settings** (⌘,), and the app explains them in a one-time notice:
+Package managers answer from their own local catalogs. The checks below contact the network directly. Each can be turned off in **Settings** (⌘,), and the app explains them in a one-time notice:
 
 | Check | What is requested | From |
 |---|---|---|
 | App update feeds | The Sparkle appcast in the app's `Info.plist` (`SUFeedURL`), or the `latest-mac.yml` named by the app's Electron `app-update.yml` | The vendor's own feed, or the app's GitHub releases |
 | Mac App Store | The current listing for each App Store app, by bundle ID, in this Mac's region | Apple's public lookup (`itunes.apple.com/lookup`) |
+| Homebrew's app catalog | The whole public cask catalog as one file (~2 MB compressed), revalidated with its ETag at most every 3 hours. **Nothing about your apps is sent**: matching happens on your Mac | `formulae.brew.sh/api/cask.json` |
+| GitHub releases (apps you link) | Where `github.com/<owner>/<repo>/releases/latest` redirects (the newest release's tag); not the rate-limited API, and no download | github.com |
 | Developer packages | The newest version of each global package or toolchain | npm/pnpm (through your own npm config), the npm registry (Bun), crates.io's index, PyPI, the Rust release servers (`rustup check`) |
 
 The rules for these requests:
@@ -171,6 +176,8 @@ The app also shows this matrix under **Sources**. *Detect* means it can list ins
 | Applications folder (app bundles) | macOS | Yes | No | Partial | No | Available |
 | App update feeds (Sparkle, Electron) | macOS | Yes | Yes (online) | Yes | No | Available |
 | Mac App Store | macOS | Yes | Partial (online; Mac listings only) | Yes | No | Available |
+| Homebrew's app catalog (apps Homebrew didn't install) | macOS | — | Partial (online; strict name + bundle ID match) | Partial | No | Available |
+| GitHub releases (apps you link) | macOS | — | Yes (online) | Yes | No | Available |
 | APT | Ubuntu | Yes | Yes | Yes | No | Available |
 | npm / pnpm / Bun global packages | All | Yes | Yes (online) | Yes | No | Available |
 | `cargo install` crates | All | Yes | Yes (online) | Yes | No | Available |
@@ -180,7 +187,6 @@ The app also shows this matrix under **Sources**. *Detect* means it can list ins
 | MacPorts | macOS | Planned | Planned | Planned | No | Roadmap |
 | Flatpak, Snap, DNF, Pacman | Linux | Planned | Planned | Planned | No | Roadmap |
 | AppImage | Linux | Planned | No (usually no trustworthy feed) | Planned | No | Roadmap |
-| Reviewed feeds for apps that hide theirs (ChatGPT, Claude, VS Code, …) | macOS | — | Planned | Planned | No | Roadmap |
 | OSV.dev security advisories for developer packages | All | — | Planned | — | No | Roadmap |
 
 Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other distributions yet. The APT adapter may work on Debian-like systems, but it hasn't been tested there.
@@ -196,7 +202,7 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
   - Dependency-only formulae are labelled as such.
 - **Casks:**
   - The installed version comes from the app bundle's own `Info.plist`, not from Homebrew's record. Self-updating apps (`auto_updates`) often update themselves past what Homebrew recorded, and `brew outdated` reports them as current even when they're stale.
-  - If the bundle's version uses a different scheme from the cask, UpdateDeck doesn't guess and the app shows as "Couldn't check". (Brave is an example: the bundle reports 158.x while the cask is 1.x.)
+  - If the bundle's version uses a different scheme from the cask, Homebrew's check doesn't guess. (Brave is an example: the bundle reports 158.x while the cask is 1.x.) The catalog check below may still decide by comparing build numbers.
   - Casks whose app was deleted from disk are reported with a cleanup hint.
   - `latest` casks can't be compared.
 - **Freshness:** UpdateDeck uses the age of Homebrew's API cache. If it's more than 7 days old, the app shows as "Couldn't check" and suggests `brew update`.
@@ -206,7 +212,8 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
 - Gives no update verdict on its own. For guidance it detects:
   - Mac App Store receipts (→ App Store updates page);
   - Apple apps (→ Software Update);
-  - Sparkle, Squirrel and Google Keystone updaters (→ "use the app's built-in updater").
+  - Sparkle, Squirrel and Google Keystone updaters (→ "use the app's built-in updater");
+  - browser web-app shortcuts (Chrome/Edge/Brave "Install app"). They only open a website, so they are shown as up to date with that explanation.
 - Bundles are merged with Homebrew casks only by identical install path.
 
 **APT (Ubuntu).**
@@ -240,6 +247,23 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
   - Private repositories and other providers are reported as unsupported.
 - The next step is always the app's own updater ("Open X and use its Check for Updates"), with release notes linked.
 
+**Homebrew's app catalog (macOS).** This is how the open-source app [Latest](https://github.com/mangerlahn/Latest) covers most apps too: Homebrew maintains versions for about 8,000 Mac apps, whether or not Homebrew installed them.
+- UpdateDeck downloads the catalog, keeps a ~1.3 MB index of it next to its cache, and parses it as a stream (the full JSON is ~20 MB).
+- **Strict matching.** An app matches a cask only if the cask installs an `.app` with the same file name *and* names the app's exact bundle ID in its uninstall or zap records. Casks that install through a `.pkg` and name no app match by their `uninstall.quit` bundle ID alone. Latest also accepts a unique name match without a bundle ID; UpdateDeck doesn't.
+- Same-named apps with a different bundle ID (two unrelated apps called "Orca") are ignored. When `x` and `x@beta` both match, the plain cask wins. Ties with the same version (`zoom` and `zoom-for-it-admins`) are fine; others are left alone.
+- **Versions.** The catalog's per-macOS and per-architecture `variations` are applied. The marketing version is compared with `CFBundleShortVersionString`. If the two are numbered differently, the build numbers decide when both exist (Brave); otherwise the result is "Couldn't check". If a newer version needs a newer macOS, the row says so.
+- Disabled and `latest` casks are skipped. A deprecated cask can still show an update, but never "Up to date".
+- **The catalog is a third-party record.** An app's own feed, the App Store or the package manager that installed it outrank it. For example, Postgres.app's own feed offers 2.9.7 for the installed 2.x line, while the catalog lists 3.0; the feed wins.
+- If the catalog can't be downloaded, an index up to 3 days old is used, and the source notes say so. Older than that, the source fails and its apps go back to "Couldn't check".
+
+**GitHub releases (macOS, apps you link).** Many small apps are only published as GitHub release downloads, with no feed and no catalog entry. macOS doesn't keep the download address for most browsers, so UpdateDeck can't find the repository by itself.
+- In the details panel of an app UpdateDeck couldn't check, **Link a GitHub repository…** asks for `owner/repo` or a github.com link.
+- **Suggestions:** UpdateDeck suggests a repository when the app names one itself. That means a bundle ID like `io.github.owner.repo`, or a `github.com/owner/repo` address inside the app's executable whose repository name matches the app's. Library addresses inside the binary are ignored. You confirm before anything is checked.
+- **The check:** where `/releases/latest` redirects (the newest published, non-pre-release release), compared with the installed version.
+  - Tags such as `v1.2.3`, `release-1.2.3` and `AppName-v1.2.3` are understood.
+  - A tag naming another product is "Couldn't check", never a match. Monorepos publish several products; for example, `trycua/cua`'s latest release is `cua-spaces-v0.41.71`.
+- Links are stored in `settings.json` (bundle ID → repository) and follow the App update feeds switch.
+
 **Mac App Store (macOS).**
 - Apps with an App Store receipt are looked up in one request, in the store of the Mac's region.
 - Only `mac-software` listings are compared.
@@ -269,7 +293,7 @@ A successful build is not proof that a scan works, so this section lists exactly
 | | macOS | Ubuntu | Windows |
 |---|---|---|---|
 | Build (release) | ✅ | ✅ (in a container) | ❌ not built yet: CI only |
-| Fixture/unit tests | ✅ 75 tests | ✅ core + sources (74) | ❌ CI only |
+| Fixture/unit tests | ✅ 87 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ CI only |
 | Real scan, headless (`scan_report`) | ✅ | ✅ | ❌ |
 | Real scan in the GUI | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
 | 5,000-row smoke test | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
@@ -296,6 +320,19 @@ A successful build is not proof that a scan works, so this section lists exactly
     - an empty `.crates2.json` showed as a failure;
     - an Electron `releaseType: draft` was taken to mean a pre-release channel;
     - a failed developer source was reported on app rows.
+- **Homebrew's app catalog**, on the same machine: it matched 43 of 58 eligible apps.
+  - Apps in "Couldn't check" dropped from 46 to 21, and found updates rose from 8 to 23.
+  - Now confirmed up to date: ChatGPT, Claude, Ghostty, Docker, Raycast, Antigravity, Audacity and OmniDiskSweeper.
+  - Updates found: Zed, Chrome, Brave (by build number), zoom.us and Tailscale (`.pkg` casks), Adobe Acrobat, ProtonVPN, CapCut, OpenCode and several indie apps.
+  - The matches were spot-checked against `formulae.brew.sh` and the apps' `Info.plist`.
+  - Postgres.app kept its own feed's answer over the catalog's.
+  - PdfCraft was correctly *not* matched: a different app of the same name has a cask.
+  - Chrome web-app shortcuts are now "up to date, nothing to update".
+- **GitHub links**, tested with four third-party apps linked through `settings.json`:
+  - disktree up to date at 0.11.0;
+  - PdfCraft 0.16.1 → 0.23.2, an update no other source sees;
+  - Kiri and Passenger, which agreed with the catalog.
+  - The suggestion scan found the right repository for every indie app that names one in its executable (2 s for all 70 apps on the Mac, binaries up to 500 MB). Clicking through the link dialog itself was checked only in an offscreen render, not with real clicks.
 
 **Ubuntu 24.04.5 LTS:**
 - Tested in an `ubuntu:24.04` Docker container (arm64) on the same Mac, not on real hardware or a desktop session.
@@ -352,6 +389,15 @@ These numbers predate online checks. With them, a cold-start GUI scan (11 source
 | Full scan | 2.25 s, mostly waiting on app feeds over the network | 1.02 s |
 | Idle memory (RSS) after scan | 105.6 MB | 91.4 MB |
 
+With Homebrew's app catalog added (13 sources, 143 rows, 3 cold runs, each downloading the catalog):
+
+| Metric | Result |
+|---|---|
+| Startup to first rendered frame | 92–118 ms |
+| Time to first scan result | 26–46 ms |
+| Full scan | 2.7–3.4 s, set by the app update feeds (the slowest source, 2.7–3.4 s). The catalog download and parse took 190–240 ms. |
+| Idle memory (RSS) after scan | 97–98 MB. The first version, which parsed the whole catalog at once, measured 193 MB; streaming the parse fixed that. With the catalog index reused, it was 94.5 MB. |
+
 The 5,000-row smoke test used the same searchable, sortable table as the app (release, macOS, 3 runs). Times are from the action to the next presented frame:
 
 | Step | Time to next frame | Filter/sort work |
@@ -364,7 +410,7 @@ The 5,000-row smoke test used the same searchable, sortable table as the app (re
 | Scroll to last row + select, then back to top | 7–13 ms | |
 | Idle memory with 5,000 rows | 76–79 MB | |
 
-The table above is from the build before the Developer view. The current build was re-run 4 times. Its filter and sort work was: tab switch 0.2–0.6 ms; search 3.4–7.7 ms; sort by App or Status 1.3–3.5 ms; sort by Installed version 13–32 ms. First render with 5,000 rows took 110–175 ms, and idle memory was ~83 MB. **Time to next frame was not re-measured**: the screen was locked during those runs, so macOS drew no frames, and the report records `null` for those steps.
+The table above is from the build before the Developer view. The current build was re-run 6 times, the last 2 after the header redesign. Its filter and sort work was: tab switch 0.1–0.9 ms; search 3.4–7.7 ms; sort by App or Status 1.3–3.7 ms; sort by Installed version 13–32 ms. First render with 5,000 rows took 96–175 ms, and idle memory was 83–84 MB. **Time to next frame was not re-measured**: the screen was locked during those runs, so macOS drew no frames, and the report records `null` for those steps.
 
 **Ubuntu 24.04.5 container, arm64, on the same M4.** The container had 10 vCPUs and 8 GB, and ran under Xvfb with Mesa lavapipe (software Vulkan). Expect a real Ubuntu desktop with a GPU to render faster. Each figure comes from 3 runs.
 
@@ -392,11 +438,12 @@ UPDATEDECK_DATA_DIR=$(mktemp -d) cargo run --release -- --metrics-out scan.json 
 
 - Only APT provides security evidence. Homebrew and WinGet updates are never labelled as security updates, even when they are.
 - APT phased updates are not modelled. A phased-out candidate may be listed as an update that `apt upgrade` holds back.
-- Homebrew casks whose bundle uses a different version scheme from the cask (such as Brave) show as "Couldn't check" instead of being guessed.
-- App update feeds are read only when the app declares them in its bundle. Several popular apps (ChatGPT, Claude, Ghostty, VLC, Tailscale, VS Code, Chrome, Zed, Raycast, Docker) set their feed in code, so they still show "Couldn't check". The next step is a reviewed list of their official feeds, never guessed from the app's name.
+- Apps whose bundle uses a different version scheme from their cask show as "Couldn't check" when no build number settles it.
+- Popular apps that set their update feed in code (ChatGPT, Claude, Ghostty, VS Code, Chrome, Zed, Raycast, Docker and others) are checked through Homebrew's catalog. The catalog can trail a release by a day or so, so "Up to date" means "the newest version the catalog lists".
+- Apps that are in no catalog and have no feed need a GitHub link from you, or stay "Couldn't check". On this Mac, that includes vendor apps such as Blackmagic's, VMware Fusion and python.org's IDLE.
 - Electron apps on a pre-release channel aren't checked yet. Some GitHub repositories publish several products, so their "latest release" lacks the desktop app's update file; those apps say so.
 - The App Store lookup trusts only Mac listings. Apps whose listing is shared with iPhone/iPad (for example WhatsApp and TestFlight) show the store version but stay "Couldn't check".
-- App update feeds and the App Store check run on macOS only so far. The Electron updater format is the same on Windows and Linux, but discovery there isn't written yet.
+- App update feeds, the App Store check, Homebrew's app catalog and GitHub links run on macOS only so far. The Electron updater format is the same on Windows and Linux, but discovery there isn't written yet.
 - Developer packages don't get security labels yet. The planned source is OSV.dev, matched to the exact installed version.
 - An automatic scan runs on launch when the saved scan is more than 6 hours old. Catalogs more than 7 days old count as stale.
 - There is no CLI or MCP server yet. The core is UI-independent so both can be added later.

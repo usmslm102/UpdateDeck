@@ -1,6 +1,7 @@
 //! The one dashboard: Check now, last scan time, per-source progress, four
 //! groups as tabs, a searchable sortable table and a details panel.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -91,6 +92,14 @@ pub struct Options {
     pub screenshots: Option<std::path::PathBuf>,
 }
 
+/// An app bundle that can be linked to a GitHub repository.
+#[derive(Clone)]
+struct GithubTarget {
+    bundle_id: String,
+    path: PathBuf,
+    name: String,
+}
+
 pub struct Dashboard {
     focus: FocusHandle,
     table: Entity<TableState<AppTable>>,
@@ -106,6 +115,8 @@ pub struct Dashboard {
     settings: Settings,
     settings_path: Option<std::path::PathBuf>,
     selected: Option<AppRow>,
+    /// The selected app's bundle, for linking it to GitHub (by row key).
+    github_target: Option<(String, Option<GithubTarget>)>,
     origin: DataOrigin,
     sources: Vec<SourceSummary>,
     session: Option<ScanSession>,
@@ -180,6 +191,7 @@ impl Dashboard {
             settings,
             settings_path,
             selected: None,
+            github_target: None,
             origin: DataOrigin::Empty,
             sources: Vec::new(),
             session: None,
@@ -310,15 +322,17 @@ impl Dashboard {
     /// Keep the details panel on the same app (by key) after rows change.
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
         if let Some(sel) = &self.selected {
-            let fresh = self
-                .table
-                .read(cx)
-                .delegate()
-                .rows()
-                .iter()
-                .find(|r| r.key == sel.key)
-                .cloned();
-            self.selected = fresh;
+            let table = self.table.read(cx);
+            let rows = table.delegate().rows();
+            // The key names the deciding source, which can change between
+            // scans (e.g. after linking an app to GitHub); the install
+            // location doesn't.
+            let fresh = rows.iter().find(|r| r.key == sel.key).or_else(|| {
+                sel.location
+                    .as_ref()
+                    .and_then(|l| rows.iter().find(|r| r.location.as_ref() == Some(l)))
+            });
+            self.selected = fresh.cloned();
         }
     }
 
@@ -345,7 +359,7 @@ impl Dashboard {
 
     fn save_settings(&mut self, cx: &mut Context<Self>) {
         if let Some(path) = self.settings_path.clone() {
-            let s = self.settings;
+            let s = self.settings.clone();
             cx.background_spawn(async move {
                 if let Err(e) = settings::save(&path, &s) {
                     eprintln!("could not save settings: {e}");
@@ -681,6 +695,19 @@ impl Dashboard {
                         d.open_settings_dialog(w, cx);
                     }),
                 ),
+                // Only on a real scan: fixture rows aren't app bundles.
+                (
+                    "08-github-link",
+                    Box::new(move |d, w, cx| {
+                        w.close_all_dialogs(cx);
+                        d.user_picked_tab = true;
+                        d.set_filter(Filter::Group(Group::CouldntCheck), cx);
+                        select_first(d, w, cx);
+                        if let Some(t) = d.github_target() {
+                            d.open_github_dialog(t, w, cx);
+                        }
+                    }),
+                ),
             ];
             for (name, step) in steps {
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -697,6 +724,13 @@ impl Dashboard {
                         window.refresh();
                         window.draw(cx).clear(cx);
                     });
+                }
+                if name == "08-github-link"
+                    && this
+                        .update(cx, |d, _| d.github_target.as_ref().and_then(|(_, t)| t.as_ref()).is_none())
+                        .unwrap_or(true)
+                {
+                    continue;
                 }
                 let dir = dir.clone();
                 let _ = cx.update(move |window, _cx| {
@@ -813,68 +847,123 @@ impl Dashboard {
 
     // ----------------------------------------------------------------- render pieces
 
+    /// One line of status for the header, plus the sources that had a
+    /// problem (failed or timed out), if any.
+    fn status_line(&self) -> (String, Vec<String>) {
+        let now = now_unix();
+        let mut problems = Vec::new();
+        let mut note = |sum: &SourceSummary| {
+            if matches!(sum.status, SourceStatus::Failed { .. } | SourceStatus::TimedOut { .. }) {
+                problems.push(format!("{}: {}", sum.source.label(), sum.status.describe()));
+            }
+        };
+        let text = match &self.session {
+            Some(s) => {
+                for st in s.sources.values() {
+                    if let SourceState::Done(sum) = st {
+                        note(sum);
+                    }
+                }
+                if s.finished.is_none() {
+                    let done = s.sources.iter().filter(|(_, st)| matches!(st, SourceState::Done(_))).count();
+                    format!("Checking… {done} of {} sources done", s.sources.len())
+                } else {
+                    format!("Checked {}", timefmt::relative(s.started_at, now))
+                }
+            }
+            None => {
+                for sum in &self.sources {
+                    note(sum);
+                }
+                match &self.origin {
+                    DataOrigin::Empty => "Not checked yet".to_string(),
+                    DataOrigin::Cached { scanned_at, complete } => format!(
+                        "Last checked {}{}",
+                        timefmt::relative(*scanned_at, now),
+                        if *complete { "" } else { " (incomplete)" }
+                    ),
+                    DataOrigin::Live => "Checked".into(),
+                    DataOrigin::Fixture(n) => format!("Fixture data · {n} synthetic rows"),
+                }
+            }
+        };
+        (text, problems)
+    }
+
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let areas = self.render_area_switch(cx);
         let theme = cx.theme();
         let scanning = self.scanning();
-        let now = now_unix();
-        let last = match &self.origin {
-            DataOrigin::Empty => "Not checked yet".to_string(),
-            DataOrigin::Cached { scanned_at, complete } => format!(
-                "Last checked {}{}",
-                timefmt::relative(*scanned_at, now),
-                if *complete { "" } else { " (incomplete)" }
-            ),
-            DataOrigin::Live => match &self.session {
-                Some(s) if s.finished.is_none() => "Checking now…".into(),
-                Some(s) => format!("Last checked {}", timefmt::relative(s.started_at, now)),
-                None => "Checked".into(),
-            },
-            DataOrigin::Fixture(n) => format!("Fixture data: {n} synthetic rows"),
-        };
         let dark = theme.is_dark();
+        let (status, problems) = self.status_line();
         h_flex()
             .px_4()
-            .py_3()
-            .gap_3()
+            .py_2()
+            .gap_4()
             .border_b_1()
             .border_color(theme.border)
+            .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("UpdateDeck"))
+            .child(areas)
             .child(
-                v_flex()
+                h_flex()
                     .flex_1()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("UpdateDeck"))
-                    .child(div().text_sm().text_color(theme.muted_foreground).child(last)),
+                    .justify_end()
+                    .gap_2()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(status)
+                    .when(!problems.is_empty(), |el| {
+                        let n = problems.len();
+                        el.child(
+                            Button::new("problems")
+                                .xsmall()
+                                .ghost()
+                                .icon(IconName::TriangleAlert)
+                                .label(if n == 1 {
+                                    "1 source had a problem".to_string()
+                                } else {
+                                    format!("{n} sources had a problem")
+                                })
+                                .tooltip(problems.join("\n"))
+                                .on_click(cx.listener(|this, _, window, cx| this.open_sources_dialog(window, cx))),
+                        )
+                    }),
             )
             .child(
-                Button::new("sources")
-                    .ghost()
-                    .icon(IconName::Info)
-                    .label("Sources")
-                    .tooltip("Source status and coverage matrix (⌘/Ctrl+I)")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_sources_dialog(window, cx))),
-            )
-            .child(
-                Button::new("settings")
-                    .ghost()
-                    .icon(IconName::Settings)
-                    .tooltip("Online checks and other settings (⌘/Ctrl+,)")
-                    .accessibility_label("Settings")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_settings_dialog(window, cx))),
-            )
-            .child(
-                Button::new("theme")
-                    .ghost()
-                    .icon(if dark { IconName::Sun } else { IconName::Moon })
-                    .tooltip(if dark {
-                        "Switch to light theme"
-                    } else {
-                        "Switch to dark theme"
-                    })
-                    .accessibility_label(if dark {
-                        "Switch to light theme"
-                    } else {
-                        "Switch to dark theme"
-                    })
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx))),
+                h_flex()
+                    .gap_1()
+                    .child(
+                        Button::new("sources")
+                            .ghost()
+                            .icon(IconName::Info)
+                            .tooltip("Sources: what was checked, and the coverage matrix (⌘/Ctrl+I)")
+                            .accessibility_label("Sources")
+                            .on_click(cx.listener(|this, _, window, cx| this.open_sources_dialog(window, cx))),
+                    )
+                    .child(
+                        Button::new("settings")
+                            .ghost()
+                            .icon(IconName::Settings)
+                            .tooltip("Online checks and other settings (⌘/Ctrl+,)")
+                            .accessibility_label("Settings")
+                            .on_click(cx.listener(|this, _, window, cx| this.open_settings_dialog(window, cx))),
+                    )
+                    .child(
+                        Button::new("theme")
+                            .ghost()
+                            .icon(if dark { IconName::Sun } else { IconName::Moon })
+                            .tooltip(if dark {
+                                "Switch to light theme"
+                            } else {
+                                "Switch to dark theme"
+                            })
+                            .accessibility_label(if dark {
+                                "Switch to light theme"
+                            } else {
+                                "Switch to dark theme"
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx))),
+                    ),
             )
             .when(scanning, |el| {
                 el.child(
@@ -897,134 +986,70 @@ impl Dashboard {
             )
     }
 
-    fn render_sources_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut chips: Vec<AnyElement> = Vec::new();
-        let mk = |ix: usize, label: String, tooltip: String, icon: Option<IconName>, loading: bool, cx: &mut Context<Self>| {
-            Button::new(("source", ix))
-                .small()
-                .outline()
-                .when_some(icon, |b, i| b.icon(i))
-                .loading(loading)
-                .label(label)
-                .tooltip(tooltip)
-                .on_click(cx.listener(|this, _, window, cx| this.open_sources_dialog(window, cx)))
-                .into_any_element()
-        };
-        // Sources that don't apply here (tool not installed) share one chip.
-        let mut not_here: Vec<String> = Vec::new();
-        let is_not_here =
-            |sum: &SourceSummary| matches!(&sum.status, SourceStatus::Unavailable { reason } if !reason.contains("Settings"));
-        if let Some(session) = &self.session {
-            for (ix, (s, st)) in session.sources.iter().enumerate() {
-                let (label, tip, icon, loading) = match st {
-                    SourceState::Waiting => (format!("{}: waiting", s.label()), "Not started yet".to_string(), None, false),
-                    SourceState::Running { step } => (format!("{}: checking", s.label()), step.clone(), None, true),
-                    SourceState::Done(sum) if is_not_here(sum) => {
-                        not_here.push(format!("{}: {}", s.label(), sum.status.describe()));
-                        continue;
-                    }
-                    SourceState::Done(sum) => done_chip(sum),
-                };
-                chips.push(mk(ix, label, tip, icon, loading, cx));
-            }
-        } else {
-            for (ix, sum) in self.sources.iter().enumerate() {
-                if is_not_here(sum) {
-                    not_here.push(format!("{}: {}", sum.source.label(), sum.status.describe()));
-                    continue;
-                }
-                let (label, tip, icon, loading) = done_chip(sum);
-                chips.push(mk(ix, label, tip, icon, loading, cx));
-            }
-        }
-        if !not_here.is_empty() {
-            let n = not_here.len();
-            chips.push(mk(
-                999,
-                format!("{n} not used on this computer"),
-                not_here.join("\n"),
-                Some(IconName::Ban),
-                false,
-                cx,
-            ));
-        }
-        if chips.is_empty() && self.session.is_none() && self.sources.is_empty() && self.total() == 0 {
-            chips.push(
-                div()
-                    .text_sm()
-                    .child("No update source is available for this operating system yet.")
-                    .into_any_element(),
-            );
-        }
-        h_flex().px_4().py_2().gap_2().flex_wrap().children(chips)
-    }
-
-    fn render_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// A one-line strip under the header. Only for things the header can't
+    /// say: fixture data, the one-time online notice, an empty platform.
+    fn render_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme();
-        let (text, warn) = match &self.origin {
-            DataOrigin::Fixture(n) => (
-                format!("Fixture data: {n} synthetic rows for testing. This is not a scan of your computer."),
-                true,
-            ),
-            DataOrigin::Cached { scanned_at, .. } if !self.scanning() => (
-                format!(
-                    "Showing results from your last check ({}). Press Check now for fresh results.",
-                    timefmt::relative(*scanned_at, now_unix())
-                ),
-                false,
-            ),
-            DataOrigin::Cached { .. } => ("Showing your last results while checking again…".into(), false),
-            DataOrigin::Empty if self.scanning() => (
-                "Checking this computer for the first time. Results appear as each source finishes.".into(),
-                false,
-            ),
-            _ => return None,
-        };
-        Some(
-            div()
+        let strip = |warn: bool| {
+            h_flex()
                 .mx_4()
-                .mb_2()
+                .mt_2()
                 .px_3()
-                .py_2()
+                .py_1p5()
+                .gap_3()
                 .rounded_md()
                 .text_sm()
                 .bg(if warn {
                     theme.warning.opacity(0.15)
                 } else {
-                    theme.info.opacity(0.12)
+                    theme.info.opacity(0.10)
                 })
                 .border_1()
-                .border_color(if warn { theme.warning } else { theme.info })
-                .child(text)
+                .border_color(if warn { theme.warning } else { theme.info.opacity(0.6) })
+        };
+        if let DataOrigin::Fixture(n) = &self.origin {
+            return Some(
+                strip(true)
+                    .child(format!(
+                        "Fixture data: {n} synthetic rows for testing. This is not a scan of your computer."
+                    ))
+                    .into_any_element(),
+            );
+        }
+        if self.session.is_none() && self.sources.is_empty() && self.total() == 0 && !matches!(self.origin, DataOrigin::Empty) {
+            return Some(
+                strip(false)
+                    .child("No update source is available for this operating system yet.")
+                    .into_any_element(),
+            );
+        }
+        if self.settings.online_notice_seen {
+            return None;
+        }
+        Some(
+            strip(false)
+                .child(div().flex_1().child(
+                    "UpdateDeck also checks online for newer versions: app feeds, the App Store, Homebrew's app catalog and package registries. It only asks for version numbers; it never downloads or installs anything.",
+                ))
+                .child(
+                    Button::new("notice-settings")
+                        .xsmall()
+                        .ghost()
+                        .label("Settings…")
+                        .on_click(cx.listener(|this, _, window, cx| this.open_settings_dialog(window, cx))),
+                )
+                .child(
+                    Button::new("notice-ok")
+                        .xsmall()
+                        .outline()
+                        .label("Got it")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.settings.online_notice_seen = true;
+                            this.save_settings(cx);
+                        })),
+                )
                 .into_any_element(),
         )
-    }
-
-    fn render_summary(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let [sec, other, ok, cant] = self.counts();
-        let mut parts = Vec::new();
-        if sec > 0 {
-            parts.push(format!("{sec} security update{}", if sec == 1 { "" } else { "s" }));
-        }
-        if other > 0 {
-            parts.push(format!("{other} other update{}", if other == 1 { "" } else { "s" }));
-        }
-        let headline = if self.total() == 0 {
-            match self.area {
-                Area::Apps => "No apps found yet.".to_string(),
-                Area::Developer => "No developer packages found yet.".to_string(),
-            }
-        } else if parts.is_empty() {
-            "No updates found.".to_string()
-        } else {
-            format!("{} available.", parts.join(" and "))
-        };
-        let detail = format!("{ok} confirmed up to date · {cant} couldn't be checked (see why in the details)");
-        v_flex()
-            .px_4()
-            .pb_2()
-            .child(div().text_base().font_weight(FontWeight::MEDIUM).child(headline))
-            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(detail))
     }
 
     fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1048,67 +1073,216 @@ impl Dashboard {
     }
 
     /// Apps | Developer switch, with the number of updates in each.
-    fn render_area_switch(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let tabs = Area::ALL.iter().map(|a| {
-            let c = self.area_counts[*a as usize];
-            let updates = c[0] + c[1];
-            let total = self.area_totals[*a as usize];
-            let label = if updates > 0 {
-                format!("{} · {total} · {updates} to update", a.label())
-            } else {
-                format!("{} · {total}", a.label())
-            };
-            Tab::new().label(label)
-        });
-        h_flex().px_4().pb_2().child(
-            TabBar::new("areas")
-                .segmented()
-                .selected_index(self.area as usize)
-                .children(tabs)
-                .on_click(cx.listener(|this, ix: &usize, _, cx| this.set_area(Area::ALL[*ix], cx))),
-        )
+    fn render_area_switch(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let tabs: Vec<Tab> = Area::ALL
+            .iter()
+            .map(|a| {
+                let c = self.area_counts[*a as usize];
+                let updates = c[0] + c[1];
+                let security = c[0] > 0;
+                let total = self.area_totals[*a as usize];
+                let tab = Tab::new()
+                    .label(a.label())
+                    .aria_label(format!("{}: {total} items, {updates} with updates", a.label()));
+                if updates == 0 {
+                    return tab;
+                }
+                tab.suffix(
+                    h_flex()
+                        .ml_1p5()
+                        .h(px(18.))
+                        .min_w(px(18.))
+                        .px_1p5()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .text_xs()
+                        .line_height(px(18.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .bg(if security { theme.danger } else { theme.primary })
+                        .text_color(if security {
+                            theme.danger_foreground
+                        } else {
+                            theme.primary_foreground
+                        })
+                        .child(updates.to_string()),
+                )
+            })
+            .collect();
+        TabBar::new("areas")
+            .segmented()
+            .selected_index(self.area as usize)
+            .children(tabs)
+            .on_click(cx.listener(|this, ix: &usize, _, cx| this.set_area(Area::ALL[*ix], cx)))
+            .into_any_element()
     }
 
-    /// One-time notice about online checks.
-    fn render_online_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.settings.online_notice_seen {
+    /// The selected row's app bundle, if it is a Mac app that could be
+    /// linked to GitHub. Cached per row: it reads the app's Info.plist.
+    fn github_target(&mut self) -> Option<GithubTarget> {
+        let row = self.selected.as_ref()?;
+        if self.github_target.as_ref().map(|(k, _)| k) != Some(&row.key) {
+            let target = (|| {
+                if !cfg!(target_os = "macos") || row.area != Area::Apps {
+                    return None;
+                }
+                let loc = row.location.as_deref()?;
+                if !loc.ends_with(".app") {
+                    return None;
+                }
+                let path = PathBuf::from(loc);
+                let info = updatedeck_sources::mac_apps::read_bundle(&path)?;
+                if info.mas_receipt {
+                    return None;
+                }
+                Some(GithubTarget {
+                    bundle_id: info.bundle_id?.to_lowercase(),
+                    path,
+                    name: row.name.clone(),
+                })
+            })();
+            self.github_target = Some((row.key.clone(), target));
+        }
+        self.github_target.as_ref()?.1.clone()
+    }
+
+    /// "Link to GitHub" for apps UpdateDeck couldn't check; "linked to …"
+    /// with Change / Unlink for apps already linked.
+    fn render_github_section(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let target = self.github_target()?;
+        let row = self.selected.as_ref()?;
+        let linked = self.settings.github_repos.get(&target.bundle_id).cloned();
+        if linked.is_none() && !matches!(row.status, RowStatus::CouldntCheck { .. }) {
             return None;
         }
-        let theme = cx.theme();
-        Some(
-            h_flex()
-                .mx_4()
-                .mb_2()
-                .px_3()
-                .py_2()
-                .gap_3()
-                .rounded_md()
-                .text_sm()
-                .bg(theme.info.opacity(0.12))
-                .border_1()
-                .border_color(theme.info)
-                .child(div().flex_1().child(
-                    "UpdateDeck also checks online now: the update feeds your apps declare, App Store listings, and developer package registries (npm, PyPI, crates.io, Rust). Each request asks only for version information from the place that publishes that app or package. Nothing is ever downloaded or installed.",
+        let muted = cx.theme().muted_foreground;
+        let title = div()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(muted)
+            .child("GITHUB RELEASES");
+        let open = {
+            let t = target.clone();
+            cx.listener(move |this, _, window, cx| this.open_github_dialog(t.clone(), window, cx))
+        };
+        let section = match linked {
+            Some(repo) => {
+                let bid = target.bundle_id.clone();
+                v_flex()
+                    .gap_1p5()
+                    .child(title)
+                    .child(div().text_sm().child(format!(
+                        "Checked against the newest release of github.com/{repo}."
+                    )))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(Button::new("gh-change").small().outline().label("Change…").on_click(open))
+                            .child(Button::new("gh-unlink").small().ghost().label("Unlink").on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.settings.github_repos.remove(&bid);
+                                    this.save_settings(cx);
+                                    this.start_scan(window, cx);
+                                },
+                            ))),
+                    )
+            }
+            None => v_flex()
+                .gap_1p5()
+                .child(title)
+                .child(div().text_sm().child(
+                    "Downloaded this app from GitHub? Link its repository and UpdateDeck will compare it with the newest release.",
                 ))
                 .child(
-                    Button::new("notice-settings")
-                        .small()
-                        .outline()
-                        .label("Settings…")
-                        .on_click(cx.listener(|this, _, window, cx| this.open_settings_dialog(window, cx))),
-                )
-                .child(
-                    Button::new("notice-ok")
-                        .small()
-                        .primary()
-                        .label("Got it")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.settings.online_notice_seen = true;
-                            this.save_settings(cx);
-                        })),
-                )
-                .into_any_element(),
-        )
+                    h_flex().child(
+                        Button::new("gh-link")
+                            .small()
+                            .outline()
+                            .icon(IconName::Github)
+                            .label("Link a GitHub repository…")
+                            .on_click(open),
+                    ),
+                ),
+        };
+        Some(section.into_any_element())
+    }
+
+    fn open_github_dialog(&mut self, target: GithubTarget, window: &mut Window, cx: &mut Context<Self>) {
+        use updatedeck_sources::github;
+        let current = self.settings.github_repos.get(&target.bundle_id).cloned();
+        // Reads the app's executable; fast enough to do on click.
+        let suggestions = github::suggest_repos(&target.path);
+        let initial = current.or_else(|| suggestions.first().cloned()).unwrap_or_default();
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("owner/repo, or a github.com link"));
+        input.update(cx, |s, cx| s.set_value(initial, window, cx));
+        let me = cx.entity();
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let muted = cx.theme().muted_foreground;
+            let mut body = v_flex()
+                .gap_3()
+                .child(div().text_sm().child(format!(
+                    "If you downloaded {} from GitHub, link its repository. UpdateDeck then compares the app with the newest published release there. It only asks GitHub which release is newest; nothing is downloaded.",
+                    target.name
+                )))
+                .child(Input::new(&input));
+            if suggestions.is_empty() {
+                body = body.child(
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .child("The app doesn't name a GitHub repository itself, so there's no suggestion."),
+                );
+            } else {
+                let mut chips = h_flex().gap_2().flex_wrap();
+                for (i, sg) in suggestions.iter().enumerate() {
+                    let input = input.clone();
+                    let v = sg.clone();
+                    chips = chips.child(Button::new(("gh-sugg", i)).small().outline().label(sg.clone()).on_click(
+                        move |_, window, cx| {
+                            input.update(cx, |s, cx| s.set_value(v.clone(), window, cx));
+                        },
+                    ));
+                }
+                body = body
+                    .child(div().text_sm().text_color(muted).child(
+                        "Named by the app itself (check it's the right one before linking):",
+                    ))
+                    .child(chips);
+            }
+            let ok = {
+                let input = input.clone();
+                let me = me.clone();
+                let bid = target.bundle_id.clone();
+                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    let text = input.read(cx).value().to_string();
+                    match github::parse_repo(&text) {
+                        Some(repo) => {
+                            window.close_dialog(cx);
+                            me.update(cx, |this, cx| {
+                                this.settings.github_repos.insert(bid.clone(), repo);
+                                this.save_settings(cx);
+                                this.start_scan(window, cx);
+                            });
+                        }
+                        None => window.push_notification(
+                            "That doesn't look like a GitHub repository. Use owner/repo or a github.com link.",
+                            cx,
+                        ),
+                    }
+                }
+            };
+            let footer = h_flex()
+                .gap_2()
+                .justify_end()
+                .child(Button::new("gh-cancel").ghost().label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
+                .child(Button::new("gh-ok").primary().label("Link and check").on_click(ok));
+            dialog
+                .title(format!("Link {} to GitHub", target.name))
+                .w(px(540.))
+                .child(body)
+                .footer(footer)
+        });
     }
 
     fn open_settings_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1148,7 +1322,7 @@ impl Dashboard {
                 .child(row(
                     "set-feeds",
                     "App update feeds",
-                    "Reads the update feed an app declares itself (Sparkle appcasts, Electron update files on GitHub or the vendor's server), the same feed the app's own updater uses.",
+                    "Reads the update feed an app declares itself (Sparkle appcasts, Electron update files on GitHub or the vendor's server), the same feed the app's own updater uses. Also checks the newest release of apps you link to a GitHub repository.",
                     current.app_feeds,
                     |o, v| o.app_feeds = v,
                 ))
@@ -1158,6 +1332,13 @@ impl Dashboard {
                     "Looks up the current App Store version of apps installed from the App Store (Apple's public lookup, by app identifier).",
                     current.app_store,
                     |o, v| o.app_store = v,
+                ))
+                .child(row(
+                    "set-catalog",
+                    "Homebrew's app catalog",
+                    "For apps with no feed of their own, compares against Homebrew's public catalog of about 8,000 Mac apps, whether or not you use Homebrew. The catalog is downloaded as one file and matched on this computer; nothing about your apps is sent.",
+                    current.app_catalog,
+                    |o, v| o.app_catalog = v,
                 ))
                 .child(row(
                     "set-dev",
@@ -1226,42 +1407,6 @@ fn summary_line(sum: &SourceSummary) -> (String, String, Vec<String>) {
     (sum.source.label().to_string(), status, sum.notes.clone())
 }
 
-fn done_chip(sum: &SourceSummary) -> (String, String, Option<IconName>, bool) {
-    let secs = sum.duration_ms as f64 / 1000.0;
-    match &sum.status {
-        SourceStatus::Ok => (
-            format!("{}: done · {} items · {secs:.1} s", sum.source.label(), sum.items),
-            sum.notes.join("\n"),
-            Some(IconName::CircleCheck),
-            false,
-        ),
-        SourceStatus::Unavailable { reason } => (
-            format!("{}: not available", sum.source.label()),
-            reason.clone(),
-            Some(IconName::Ban),
-            false,
-        ),
-        SourceStatus::Failed { reason } => (
-            format!("{}: failed", sum.source.label()),
-            reason.clone(),
-            Some(IconName::CircleX),
-            false,
-        ),
-        SourceStatus::TimedOut { after_secs } => (
-            format!("{}: timed out", sum.source.label()),
-            format!("No answer within {after_secs} s; results from this source are missing."),
-            Some(IconName::TriangleAlert),
-            false,
-        ),
-        SourceStatus::Cancelled => (
-            format!("{}: cancelled", sum.source.label()),
-            "You cancelled the check.".into(),
-            Some(IconName::CircleX),
-            false,
-        ),
-    }
-}
-
 impl Focusable for Dashboard {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -1284,9 +1429,10 @@ impl Render for Dashboard {
             self.screenshots_pending = false;
             cx.on_next_frame(window, |this, window, cx| this.run_screenshots(window, cx));
         }
+        let github = self.render_github_section(cx);
         let theme = cx.theme();
         let details = match &self.selected {
-            Some(row) => details::render_details(row, now_unix(), cx),
+            Some(row) => details::render_details(row, now_unix(), github, cx),
             None => details::render_placeholder(cx),
         };
         let visible = self.table.read(cx).delegate().visible_len();
@@ -1309,33 +1455,32 @@ impl Render for Dashboard {
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(self.render_header(cx))
-            .child(self.render_sources_strip(cx))
-            .children(self.render_online_notice(cx))
-            .children(self.render_banner(cx))
-            .child(self.render_area_switch(cx))
-            .child(self.render_summary(cx))
-            .child(self.render_tabs(cx))
+            .children(self.render_notice(cx))
             .child(
                 h_flex()
-                    .px_4()
-                    .py_2()
+                    .pr_4()
+                    .pt_1()
                     .gap_3()
+                    .items_end()
+                    .child(div().flex_1().min_w_0().child(self.render_tabs(cx)))
                     .child(
-                        div().w(px(360.)).child(
+                        div()
+                            .pb_1()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("{visible} shown")),
+                    )
+                    .child(
+                        div().w(px(280.)).pb_1().child(
                             Input::new(&self.search)
                                 .small()
                                 .cleanable(true)
                                 .prefix(IconName::Search)
                                 .aria_label("Search apps"),
                         ),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!("{visible} shown")),
                     ),
             )
+            .child(div().h_2())
             .child(
                 div().flex_1().min_h_0().child(
                     h_resizable("main-split")

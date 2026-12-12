@@ -16,7 +16,9 @@ use updatedeck_core::model::{Observation, SourceId};
 use updatedeck_core::settings::Settings;
 
 pub mod apt;
+pub mod catalog;
 pub mod feeds;
+pub mod github;
 pub mod homebrew;
 pub mod mac_apps;
 pub mod mas;
@@ -40,6 +42,12 @@ pub fn default_adapters(settings: &Settings) -> Vec<Arc<dyn SourceAdapter>> {
         v.push(Arc::new(mac_apps::MacApps::default()));
         v.push(Arc::new(feeds::AppFeeds::new(online.app_feeds)));
         v.push(Arc::new(mas::MacAppStore::new(online.app_store)));
+        v.push(Arc::new(catalog::HomebrewCatalog::new(online.app_catalog)));
+        v.push(Arc::new(github::GitHubReleases {
+            enabled: online.app_feeds,
+            repos: settings.github_repos.clone(),
+            roots: Vec::new(),
+        }));
     }
     #[cfg(windows)]
     {

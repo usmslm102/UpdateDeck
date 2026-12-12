@@ -149,10 +149,23 @@ fn build_row(
     failed_checkers: &[&SourceReport],
     input: &ReconcileInput<'_>,
 ) -> AppRow {
-    // Deciding observation: the most informative check; inventory otherwise.
+    // Deciding observation: a definite answer (update / current) beats
+    // "couldn't tell"; among definite answers the more authoritative source
+    // wins (the app's own feed over a catalog), then the more informative
+    // check; inventory last.
     let deciding = *members
         .iter()
-        .min_by_key(|&&i| (check_rank(&obs[i].0.check), !obs[i].0.source.checks_updates(), i))
+        .min_by_key(|&&i| {
+            let (o, _) = obs[i];
+            let definite = matches!(o.check, CheckResult::Outdated { .. } | CheckResult::Current { .. });
+            (
+                !definite,
+                if definite { o.source.authority() } else { 0 },
+                check_rank(&o.check),
+                !o.source.checks_updates(),
+                i,
+            )
+        })
         .expect("group has members");
     let (o, report) = obs[deciding];
 
@@ -600,5 +613,57 @@ mod tests {
     fn normalize() {
         assert_eq!(normalize_name("Visual Studio Code.app"), "visualstudiocode");
         assert_eq!(normalize_name("  Hex "), "hex");
+    }
+
+    #[test]
+    fn own_feed_outranks_catalog_but_catalog_beats_unknown() {
+        let obs = |source: SourceId, check: CheckResult| {
+            let mut o = Observation::new(source, "/Applications/P.app", "P");
+            o.identity.push(IdentityKey::InstallPath("/applications/p.app".into()));
+            o.check = check;
+            o
+        };
+        let catalog = || {
+            report(
+                SourceId::HomebrewCatalog,
+                vec![obs(
+                    SourceId::HomebrewCatalog,
+                    CheckResult::Outdated {
+                        available: "3.0".into(),
+                        security: None,
+                    },
+                )],
+                fresh(),
+            )
+        };
+        // The app's own feed says it's current: the catalog doesn't override it.
+        let rows = run(
+            &[
+                report(
+                    SourceId::VendorFeeds,
+                    vec![obs(SourceId::VendorFeeds, CheckResult::Current { available: None })],
+                    fresh(),
+                ),
+                catalog(),
+            ],
+            &[],
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, RowStatus::UpToDate);
+        assert_eq!(rows[0].source, Some(SourceId::VendorFeeds));
+        // The feed couldn't tell: the catalog's definite answer decides.
+        let rows = run(
+            &[
+                report(
+                    SourceId::VendorFeeds,
+                    vec![obs(SourceId::VendorFeeds, CheckResult::Unknown { reason: "x".into() })],
+                    fresh(),
+                ),
+                catalog(),
+            ],
+            &[],
+        );
+        assert_eq!(rows[0].status, RowStatus::UpdateAvailable);
+        assert_eq!(rows[0].source, Some(SourceId::HomebrewCatalog));
     }
 }

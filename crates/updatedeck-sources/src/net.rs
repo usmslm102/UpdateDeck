@@ -111,6 +111,77 @@ impl Http {
     }
 }
 
+impl Http {
+    /// Where a URL ends up after redirects, without reading the page.
+    pub fn final_url(&self, url: &str) -> Result<String, NetError> {
+        if !url.trim_start().to_ascii_lowercase().starts_with("https://") {
+            return Err(NetError::NotHttps);
+        }
+        let resp = self.agent.get(url).call().map_err(|e| NetError::Transport(describe(&e)))?;
+        let status = resp.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(NetError::Status(status));
+        }
+        use ureq::ResponseExt;
+        Ok(resp.get_uri().to_string())
+    }
+}
+
+/// Result of a conditional GET.
+#[derive(Debug, Clone)]
+pub enum Conditional<T> {
+    /// The server's copy hasn't changed since the given validators (HTTP 304).
+    NotModified,
+    Fetched {
+        body: T,
+        etag: Option<String>,
+        last_modified: Option<String>,
+    },
+}
+
+impl Http {
+    /// GET with `If-None-Match` / `If-Modified-Since`, so an unchanged
+    /// document costs one small request. A changed one is handed to `read`
+    /// as a stream (at most `max_bytes`), so a large document never has to
+    /// sit in memory whole.
+    pub fn get_conditional<T>(
+        &self,
+        url: &str,
+        max_bytes: u64,
+        etag: Option<&str>,
+        last_modified: Option<&str>,
+        read: impl FnOnce(&mut dyn std::io::Read) -> Result<T, String>,
+    ) -> Result<Conditional<T>, NetError> {
+        if !url.trim_start().to_ascii_lowercase().starts_with("https://") {
+            return Err(NetError::NotHttps);
+        }
+        let mut req = self.agent.get(url).header("Accept", "application/json");
+        if let Some(e) = etag {
+            req = req.header("If-None-Match", e);
+        }
+        if let Some(m) = last_modified {
+            req = req.header("If-Modified-Since", m);
+        }
+        let mut resp = req.call().map_err(|e| NetError::Transport(describe(&e)))?;
+        let status = resp.status().as_u16();
+        if status == 304 {
+            return Ok(Conditional::NotModified);
+        }
+        if !(200..300).contains(&status) {
+            return Err(NetError::Status(status));
+        }
+        let header = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
+        let (etag, last_modified) = (header("etag"), header("last-modified"));
+        let mut reader = resp.body_mut().with_config().limit(max_bytes).reader();
+        let body = read(&mut reader).map_err(NetError::Transport)?;
+        Ok(Conditional::Fetched {
+            body,
+            etag,
+            last_modified,
+        })
+    }
+}
+
 fn describe(e: &ureq::Error) -> String {
     match e {
         ureq::Error::Timeout(_) => "the request timed out".into(),

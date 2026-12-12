@@ -1,6 +1,7 @@
 //! User settings, stored next to the scan cache. Small and forgiving: a
 //! missing or unreadable file means defaults.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,9 @@ pub struct OnlineChecks {
     pub app_feeds: bool,
     /// Apple's public App Store lookup for apps with an App Store receipt.
     pub app_store: bool,
+    /// Homebrew's public cask catalog (one file, downloaded whole), for apps
+    /// that declare no feed. Nothing about installed apps is sent.
+    pub app_catalog: bool,
     /// npm, PyPI, crates.io and toolchain servers for developer packages.
     pub dev_registries: bool,
 }
@@ -24,17 +28,21 @@ impl Default for OnlineChecks {
         Self {
             app_feeds: true,
             app_store: true,
+            app_catalog: true,
             dev_registries: true,
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Settings {
     pub online: OnlineChecks,
     /// The one-time notice about online checks has been dismissed.
     pub online_notice_seen: bool,
+    /// Apps the person linked to a GitHub repository: lowercased bundle
+    /// identifier → `owner/repo`. Checked with the app-feed switch.
+    pub github_repos: BTreeMap<String, String>,
 }
 
 /// `<data dir>/UpdateDeck/settings.json` (or under `UPDATEDECK_DATA_DIR`).
@@ -77,6 +85,7 @@ mod tests {
         let mut s = Settings::default();
         s.online.dev_registries = false;
         s.online_notice_seen = true;
+        s.github_repos.insert("io.example.app".into(), "example/app".into());
         save(&path, &s).unwrap();
         assert_eq!(load(&path), s);
         assert_eq!(load(&dir.join("missing.json")), Settings::default());

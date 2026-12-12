@@ -1,0 +1,959 @@
+[
+ {
+  "token": "zed",
+  "name": [
+   "Zed"
+  ],
+  "version": "1.32.0",
+  "artifacts": [
+   {
+    "uninstall": [
+     {
+      "quit": "dev.zed.Zed"
+     }
+    ]
+   },
+   {
+    "app": [
+     "Zed.app"
+    ],
+    "target": "/Applications/Zed.app"
+   },
+   {
+    "binary": [
+     "$APPDIR/Zed.app/Contents/MacOS/cli",
+     {
+      "target": "zed"
+     }
+    ],
+    "target": "$HOMEBREW_PREFIX/bin/zed"
+   },
+   {
+    "generate_completions_from_executable": [
+     "$HOMEBREW_PREFIX/bin/zed",
+     "--completions",
+     {
+      "base_name": null,
+      "shell_parameter_format": null,
+      "shells": [
+       "bash",
+       "zsh",
+       "fish",
+       "pwsh"
+      ]
+     }
+    ]
+   },
+   {
+    "zap": [
+     {
+      "trash": [
+       "~/.config/zed",
+       "~/Library/Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments/dev.zed.zed.sfl*",
+       "~/Library/Application Support/Zed",
+       "~/Library/Caches/dev.zed.Zed",
+       "~/Library/Caches/Zed",
+       "~/Library/HTTPStorages/dev.zed.Zed",
+       "~/Library/Logs/Zed",
+       "~/Library/Preferences/dev.zed.Zed.plist",
+       "~/Library/Saved Application State/dev.zed.Zed.savedState"
+      ]
+     }
+    ]
+   }
+  ],
+  "depends_on": {
+   "macos": {
+    ">=": [
+     "12"
+    ]
+   }
+  },
+  "deprecated": false,
+  "disabled": false,
+  "auto_updates": true,
+  "homepage": "https://zed.dev/",
+  "variations": {
+   "tahoe": {
+    "url": "https://github.com/zed-industries/zed/releases/download/v1.32.0/Zed-x86_64.dmg",
+    "sha256": "5cd5b054c87d5610102c1a2c62e509c6314a590feb9a3c4b660dd33c132d3f8a"
+   },
+   "sequoia": {
+    "url": "https://github.com/zed-industries/zed/releases/download/v1.32.0/Zed-x86_64.dmg",
+    "sha256": "5cd5b054c87d5610102c1a2c62e509c6314a590feb9a3c4b660dd33c132d3f8a"
+   },
+   "x86_64_linux": {
+    "url": "https://github.com/zed-industries/zed/releases/download/v1.32.0/zed-linux-x86_64.tar.gz",
+    "sha256": "ce164b3f1f92cc947379c6c1dad359d0d7ac05fe1439a5ef387f4ddbc2a8221c",
+    "artifacts": [
+     {
+      "preflight_steps": [
+       {
+        "steps": [
+         {
+          "path": {
+           "base": "staged_path",
+           "path": "zed.app/share/applications/dev.zed.Zed.desktop"
+          },
+          "type": "inreplace",
+          "after": "Exec={{HOMEBREW_PREFIX}}/bin/zed",
+          "before": "Exec=zed"
+         },
+         {
+          "path": {
+           "base": "staged_path",
+           "path": "zed.app/share/applications/dev.zed.Zed.desktop"
+          },
+          "type": "inreplace",
+          "after": "Icon={{staged_path}}/zed.app/share/icons/hicolor/512x512/apps/zed.png",
+          "before": "Icon=zed"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "artifact": [
+       "zed.app/share/applications/dev.zed.Zed.desktop",
+       {
+        "target": "~/.local/share/applications/dev.zed.Zed.desktop"
+       }
+      ],
+      "target": "/$HOME/.local/share/applications/dev.zed.Zed.desktop"
+     },
+     {
+      "binary": [
+       "zed.app/bin/zed"
+      ],
+      "target": "$HOMEBREW_PREFIX/bin/zed"
+     },
+     {
+      "generate_completions_from_executable": [
+       "$HOMEBREW_PREFIX/bin/zed",
+       "--completions",
+       {
+        "base_name": null,
+        "shell_parameter_format": null,
+        "shells": [
+         "bash",
+         "zsh",
+         "fish",
+         "pwsh"
+        ]
+       }
+      ]
+     },
+     {
+      "zap": [
+       {
+        "trash": [
+         "~/.cache/zed",
+         "~/.config/zed",
+         "~/.local/share/zed"
+        ]
+       }
+      ]
+     }
+    ],
+    "depends_on": {}
+   }
+  },
+  "desc": "Multiplayer code editor",
+  "url": "https://github.com/zed-industries/zed/releases/download/v1.32.0/Zed-aarch64.dmg",
+  "sha256": "93c3534a5947ad3064ea676ffeb36750e98397b0724c9819c8abb07dbb7ceaae"
+ },
+ {
+  "token": "ghostty",
+  "name": [
+   "Ghostty"
+  ],
+  "version": "1.4.0",
+  "artifacts": [
+   {
+    "uninstall": [
+     {
+      "quit": "com.mitchellh.ghostty"
+     }
+    ]
+   },
+   {
+    "app": [
+     "Ghostty.app"
+    ],
+    "target": "/Applications/Ghostty.app"
+   },
+   {
+    "manpage": [
+     "$APPDIR/Ghostty.app/Contents/Resources/man/man5/ghostty.5"
+    ],
+    "target": "$HOMEBREW_PREFIX/share/man/man5/ghostty.5"
+   },
+   {
+    "manpage": [
+     "$APPDIR/Ghostty.app/Contents/Resources/man/man1/ghostty.1"
+    ],
+    "target": "$HOMEBREW_PREFIX/share/man/man1/ghostty.1"
+   },
+   {
+    "zsh_completion": [
+     "$APPDIR/Ghostty.app/Contents/Resources/zsh/site-functions/_ghostty"
+    ],
+    "target": "$HOMEBREW_PREFIX/share/zsh/site-functions/_ghostty"
+   },
+   {
+    "bash_completion": [
+     "$APPDIR/Ghostty.app/Contents/Resources/bash-completion/completions/ghostty.bash"
+    ],
+    "target": "$HOMEBREW_PREFIX/etc/bash_completion.d/ghostty"
+   },
+   {
+    "fish_completion": [
+     "$APPDIR/Ghostty.app/Contents/Resources/fish/vendor_completions.d/ghostty.fish"
+    ],
+    "target": "$HOMEBREW_PREFIX/share/fish/vendor_completions.d/ghostty.fish"
+   },
+   {
+    "zap": [
+     {
+      "trash": [
+       "~/.cache/ghostty",
+       "~/.config/ghostty",
+       "~/Library/Application Support/com.mitchellh.ghostty",
+       "~/Library/Caches/com.mitchellh.ghostty",
+       "~/Library/HTTPStorages/com.mitchellh.ghostty",
+       "~/Library/Preferences/com.mitchellh.ghostty.plist",
+       "~/Library/Saved Application State/com.mitchellh.ghostty.savedState",
+       "~/Library/WebKit/com.mitchellh.ghostty"
+      ]
+     }
+    ]
+   }
+  ],
+  "depends_on": {
+   "macos": {
+    ">=": [
+     "13"
+    ]
+   }
+  },
+  "deprecated": false,
+  "disabled": false,
+  "auto_updates": true,
+  "homepage": "https://ghostty.org/",
+  "variations": {},
+  "desc": "Terminal emulator that uses platform-native UI and GPU acceleration",
+  "url": "https://release.files.ghostty.org/1.4.0/Ghostty.dmg",
+  "sha256": "3a02075dbd24318d778426af41dee5507d53ecc4578ede96912ec9ce6d18d3e8"
+ },
+ {
+  "token": "ghostty@tip",
+  "name": [
+   "Ghostty"
+  ],
+  "version": "19161,90c60853de95b1131cb560f443e429b22950bf1f",
+  "artifacts": [
+   {
+    "uninstall": [
+     {
+      "quit": "com.mitchellh.ghostty"
+     }
+    ]
+   },
+   {
+    "app": [
+     "Ghostty.app"
+    ],
+    "target": "/Applications/Ghostty.app"
+   },
+   {
+    "manpage": [
+     "$APPDIR/Ghostty.app/Contents/Resources/man/man5/ghostty.5"
+    ],
+    "target": "$HOMEBREW_PREFIX/share/man/man5/ghostty.5"
+   },
+   {
+    "manpage": [
+     "$APPDIR/Ghostty.app/Contents/Resources/man/man1/ghostty.1"
+    ],
+    "target": "$HOMEBREW_PREFIX/share/man/man1/ghostty.1"
+   },
+   {
+    "zsh_completion": [
+     "$APPDIR/Ghostty.app/Contents/Resources/zsh/site-functions/_ghostty"
+    ],
+    "target": "$HOMEBREW_PREFIX/share/zsh/site-functions/_ghostty"
+   },
+   {
+    "bash_completion": [
+     "$APPDIR/Ghostty.app/Contents/Resources/bash-completion/completions/ghostty.bash"
+    ],
+    "target": "$HOMEBREW_PREFIX/etc/bash_completion.d/ghostty"
+   },
+   {
+    "fish_completion": [
+     "$APPDIR/Ghostty.app/Contents/Resources/fish/vendor_completions.d/ghostty.fish"
+    ],
+    "target": "$HOMEBREW_PREFIX/share/fish/vendor_completions.d/ghostty.fish"
+   },
+   {
+    "zap": [
+     {
+      "trash": [
+       "~/.cache/ghostty",
+       "~/.config/ghostty",
+       "~/Library/Application Support/com.mitchellh.ghostty",
+       "~/Library/Caches/com.mitchellh.ghostty",
+       "~/Library/HTTPStorages/com.mitchellh.ghostty",
+       "~/Library/Preferences/com.mitchellh.ghostty.plist",
+       "~/Library/Saved Application State/com.mitchellh.ghostty.savedState",
+       "~/Library/WebKit/com.mitchellh.ghostty"
+      ]
+     }
+    ]
+   }
+  ],
+  "depends_on": {
+   "macos": {
+    ">=": [
+     "13"
+    ]
+   }
+  },
+  "deprecated": false,
+  "disabled": false,
+  "auto_updates": true,
+  "homepage": "https://ghostty.org/",
+  "variations": {},
+  "desc": "Terminal emulator that uses platform-native UI and GPU acceleration",
+  "url": "https://tip.files.ghostty.org/90c60853de95b1131cb560f443e429b22950bf1f/Ghostty.dmg",
+  "sha256": "34597af439f17bab2db0e0160339999582e88a437cc4b4bf10e7a76f1037e8f1"
+ },
+ {
+  "token": "brave-browser",
+  "name": [
+   "Brave"
+  ],
+  "version": "1.101.63.0,201.63",
+  "artifacts": [
+   {
+    "app": [
+     "Brave Browser.app"
+    ],
+    "target": "/Applications/Brave Browser.app"
+   },
+   {
+    "zap": [
+     {
+      "trash": [
+       "~/Library/Application Support/BraveSoftware/Brave-Browser",
+       "~/Library/Caches/BraveSoftware/Brave-Browser",
+       "~/Library/Caches/com.brave.Browser",
+       "~/Library/HTTPStorages/com.brave.Browser",
+       "~/Library/Preferences/com.brave.Browser.plist",
+       "~/Library/Saved Application State/com.brave.Browser.savedState"
+      ],
+      "rmdir": [
+       "~/Library/Application Support/BraveSoftware",
+       "~/Library/Caches/BraveSoftware"
+      ]
+     }
+    ]
+   }
+  ],
+  "depends_on": {
+   "macos": {
+    ">=": [
+     "13"
+    ]
+   }
+  },
+  "deprecated": false,
+  "disabled": false,
+  "auto_updates": true,
+  "homepage": "https://brave.com/",
+  "variations": {
+   "tahoe": {
+    "url": "https://updates-cdn.bravesoftware.com/sparkle/Brave-Browser/stable/201.63/Brave-Browser-x64.dmg",
+    "sha256": "7c07daf97aea4e0a5afdaba77e98a32d9bdc7c3b18df50db40ea45f669e4cc09"
+   },
+   "sequoia": {
+    "url": "https://updates-cdn.bravesoftware.com/sparkle/Brave-Browser/stable/201.63/Brave-Browser-x64.dmg",
+    "sha256": "7c07daf97aea4e0a5afdaba77e98a32d9bdc7c3b18df50db40ea45f669e4cc09"
+   },
+   "x86_64_linux": {
+    "url": "https://updates-cdn.bravesoftware.com/sparkle/Brave-Browser/stable/201.63/Brave-Browser-x64.dmg",
+    "sha256": null
+   }
+  },
+  "desc": "Web browser focusing on privacy",
+  "url": "https://updates-cdn.bravesoftware.com/sparkle/Brave-Browser/stable-arm64/201.63/Brave-Browser-arm64.dmg",
+  "sha256": "c883f0bc39661af4e8827a171c568a5fcb23d5343bb968e041765253a9992791"
+ },
+ {
+  "token": "aerial",
+  "name": [
+   "Aerial"
+  ],
+  "version": "4.2.0",
+  "artifacts": [
+   {
+    "uninstall": [
+     {
+      "quit": "com.glouel.Aerial-App"
+     }
+    ]
+   },
+   {
+    "app": [
+     "Aerial.app"
+    ],
+    "target": "/Applications/Aerial.app"
+   },
+   {
+    "zap": [
+     {
+      "trash": [
+       "/Users/Shared/Aerial",
+       "~/Library/Application Scripts/com.glouel.Aerial-App.AerialScreenSaverExtension",
+       "~/Library/Application Support/Aerial",
+       "~/Library/Caches/com.glouel.Aerial-App",
+       "~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver.x86-64/Data/Library/Application Support/Aerial",
+       "~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver.x86-64/Data/Library/Caches/Aerial",
+       "~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/Library/Application Support/Aerial",
+       "~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/Library/Caches/Aerial",
+       "~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/Library/Preferences/ByHost/com.JohnCoates.Aerial*.plist",
+       "~/Library/Containers/com.glouel.Aerial-App",
+       "~/Library/Containers/com.glouel.Aerial-App.AerialScreenSaverExtension",
+       "~/Library/Containers/com.glouel.Aerial-App.ScreenSaverExtension",
+       "~/Library/HTTPStorages/com.glouel.Aerial-App",
+       "~/Library/Logs/Aerial",
+       "~/Library/Preferences/ByHost/com.JohnCoates.Aerial*",
+       "~/Library/Preferences/com.glouel.Aerial-App.plist",
+       "~/Library/Saved Application State/com.glouel.Aerial-App.savedState",
+       "~/Library/Screen Savers/Aerial.saver"
+      ]
+     }
+    ]
+   }
+  ],
+  "depends_on": {
+   "macos": {
+    ">=": [
+     "15"
+    ]
+   }
+  },
+  "deprecated": false,
+  "disabled": false,
+  "auto_updates": true,
+  "homepage": "https://aerialscreensaver.github.io/",
+  "variations": {
+   "sequoia": {
+    "url": "https://github.com/AerialScreensaver/Aerial/releases/download/v4.0.16/Aerial-4.0.16.zip",
+    "version": "4.0.16",
+    "sha256": "33a6b4008b9e4b6271daf0d450363fdbddb452fd3836ff81966ba5fa80ccbfe9"
+   },
+   "arm64_sequoia": {
+    "url": "https://github.com/AerialScreensaver/Aerial/releases/download/v4.0.16/Aerial-4.0.16.zip",
+    "version": "4.0.16",
+    "sha256": "33a6b4008b9e4b6271daf0d450363fdbddb452fd3836ff81966ba5fa80ccbfe9"
+   },
+   "x86_64_linux": {
+    "url": "https://github.com/AerialScreensaver/Aerial/releases/download/v/Aerial-.zip",
+    "version": null,
+    "sha256": null
+   }
+  },
+  "desc": "Apple TV Aerial screensaver",
+  "url": "https://github.com/AerialScreensaver/Aerial/releases/download/v4.2.0/Aerial-4.2.0.zip",
+  "sha256": "fed8598012d14cdc042984c73bf1ba6dbd1d7024cf880251b12648883a4f6f7b"
+ },
+ {
+  "token": "zoom",
+  "name": [
+   "Zoom"
+  ],
+  "version": "7.2.5.90525",
+  "artifacts": [
+   {
+    "uninstall": [
+     {
+      "launchctl": [
+       "us.zoom.updater",
+       "us.zoom.updater.login.check",
+       "us.zoom.ZoomDaemon"
+      ],
+      "signal": [
+       "KILL",
+       "us.zoom.xos"
+      ],
+      "pkgutil": "us.zoom.pkg.videomeeting",
+      "delete": [
+       "/Applications/zoom.us.app",
+       "/Library/Internet Plug-Ins/ZoomUsPlugIn.plugin",
+       "/Library/Logs/DiagnosticReports/zoom.us*",
+       "/Library/PrivilegedHelperTools/us.zoom.ZoomDaemon"
+      ]
+     }
+    ]
+   },
+   {
+    "pkg": [
+     "zoomusInstallerFull.pkg"
+    ]
+   },
+   {
+    "postflight_steps": [
+     {
+      "steps": [
+       {
+        "name": "/Applications/zoom.us.app",
+        "match": "full",
+        "attempts": 3,
+        "notices": [
+         "The Zoom package postinstall script launches the Zoom app",
+         "Attempting to close zoom.us.app to avoid unwanted user intervention"
+        ],
+        "failure_message": "Unable to forcibly close zoom.us.app",
+        "type": "terminate_process"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "zap": [
+     {
+      "delete": "/Library/Logs/zoomusinstall.log",
+      "trash": [
+       "~/.zoomus",
+       "~/Desktop/Zoom",
+       "~/Documents/Zoom",
+       "~/Library/Application Scripts/*.ZoomClient3rd",
+       "~/Library/Application Support/CloudDocs/session/containers/iCloud.us.zoom.videomeetings",
+       "~/Library/Application Support/CloudDocs/session/containers/iCloud.us.zoom.videomeetings.plist",
+       "~/Library/Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments/us.zoom*.sfl*",
+       "~/Library/Application Support/CrashReporter/zoom.us*",
+       "~/Library/Application Support/zoom.us",
+       "~/Library/Application Support/ZoomUpdater",
+       "~/Library/Caches/us.zoom.xos",
+       "~/Library/Cookies/us.zoom.xos.binarycookies",
+       "~/Library/Group Containers/*.ZoomClient3rd",
+       "~/Library/HTTPStorages/us.zoom.xos",
+       "~/Library/HTTPStorages/us.zoom.xos.binarycookies",
+       "~/Library/Internet Plug-Ins/ZoomUsPlugIn.plugin",
+       "~/Library/Logs/zoom.us",
+       "~/Library/Logs/zoominstall.log",
+       "~/Library/Logs/ZoomPhone",
+       "~/Library/Preferences/us.zoom.*.plist",
+       "~/Library/Preferences/ZoomChat.plist",
+       "~/Library/Saved Application State/us.zoom.xos.savedState",
+       "~/Library/WebKit/us.zoom.xos"
+      ]
+     }
+    ]
+   }
+  ],
+  "depends_on": {},
+  "deprecated": false,
+  "disabled": false,
+  "auto_updates": true,
+  "homepage": "https://www.zoom.us/",
+  "variations": {
+   "tahoe": {
+    "url": "https://cdn.zoom.us/prod/7.2.5.90525/zoomusInstallerFull.pkg",
+    "sha256": "1750c316d15ed69d8fc8bfd3720b2c366291bd29144d6cb7c0032cd9b92114cb"
+   },
+   "sequoia": {
+    "url": "https://cdn.zoom.us/prod/7.2.5.90525/zoomusInstallerFull.pkg",
+    "sha256": "1750c316d15ed69d8fc8bfd3720b2c366291bd29144d6cb7c0032cd9b92114cb"
+   },
+   "x86_64_linux": {
+    "url": "https://cdn.zoom.us/prod/7.2.5.6661/zoom_x86_64.tar.xz",
+    "version": "7.2.5.6661",
+    "sha256": "257ba8c65a92b12fd82a90a73da7859e48c3365ef71f74abb84361f087525f30",
+    "artifacts": [
+     {
+      "binary": [
+       "zoom/ZoomLauncher",
+       {
+        "target": "zoom"
+       }
+      ],
+      "target": "$HOMEBREW_PREFIX/bin/zoom"
+     },
+     {
+      "zap": [
+       {
+        "trash": [
+         "~/.config/zoom",
+         "~/.config/zoom.conf",
+         "~/.config/zoomus.conf",
+         "~/.zoom"
+        ]
+       }
+      ]
+     }
+    ],
+    "depends_on": {
+     "arch": [
+      {
+       "type": "intel",
+       "bits": 64
+      }
+     ]
+    },
+    "conflicts_with": null,
+    "auto_updates": null
+   }
+  },
+  "desc": "Video communication and virtual meeting platform",
+  "url": "https://cdn.zoom.us/prod/7.2.5.90525/arm64/zoomusInstallerFull.pkg",
+  "sha256": "4c26ebed8bd29ce258ac9dbe0f2b327fad0a0734246ea588339a2cc5fd10533e"
+ },
+ {
+  "token": "orca",
+  "name": [
+   "Orca"
+  ],
+  "version": "1.3.1",
+  "artifacts": [
+   {
+    "app": [
+     "orca.app"
+    ],
+    "target": "/Applications/orca.app"
+   },
+   {
+    "zap": [
+     {
+      "trash": [
+       "~/Library/Application Support/orca",
+       "~/Library/Preferences/com.plotly.orca.plist"
+      ]
+     }
+    ]
+   }
+  ],
+  "depends_on": {
+   "macos": {}
+  },
+  "deprecated": false,
+  "disabled": true,
+  "auto_updates": null,
+  "homepage": "https://github.com/plotly/orca/",
+  "variations": {},
+  "desc": "Generate images of interactive plotly charts",
+  "url": "https://github.com/plotly/orca/releases/download/v1.3.1/mac-release.zip",
+  "sha256": "79b1b346df9113cd56e545b223a73179801116ca9e009f3c5fe0fac97c0df1ab"
+ },
+ {
+  "token": "postgres-app",
+  "name": [
+   "Postgres"
+  ],
+  "version": "3.0,14-15-16-17-18-19",
+  "artifacts": [
+   {
+    "uninstall": [
+     {
+      "launchctl": "com.postgresapp.Postgres2LoginHelper",
+      "quit": "com.postgresapp.Postgres2"
+     }
+    ]
+   },
+   {
+    "app": [
+     "Postgres.app"
+    ],
+    "target": "/Applications/Postgres.app"
+   },
+   {
+    "zap": [
+     {
+      "trash": [
+       "~/Library/Application Support/Postgres",
+       "~/Library/Caches/com.postgresapp.Postgres*",
+       "~/Library/Cookies/com.postgresapp.Postgres*.binarycookies",
+       "~/Library/HTTPStorages/com.postgresapp.Postgres*",
+       "~/Library/Preferences/com.postgresapp.Postgres*.plist"
+      ]
+     }
+    ]
+   }
+  ],
+  "depends_on": {
+   "macos": {}
+  },
+  "deprecated": false,
+  "disabled": false,
+  "auto_updates": true,
+  "homepage": "https://postgresapp.com/",
+  "variations": {},
+  "desc": "App wrapper for Postgres",
+  "url": "https://github.com/PostgresApp/PostgresApp/releases/download/v3.0/Postgres-3.0-14-15-16-17-18-19.dmg",
+  "sha256": "23b479f2c89cd1c3f16bb055424b0624405583007568912ee11268ee5b8a6c9d"
+ },
+ {
+  "token": "1kc-razer",
+  "name": [
+   "Razer macOS"
+  ],
+  "version": "0.4.10",
+  "artifacts": [
+   {
+    "app": [
+     "Razer macOS.app"
+    ],
+    "target": "/Applications/Razer macOS.app"
+   },
+   {
+    "zap": [
+     {
+      "trash": [
+       "~/Library/Preferences/com.electron.razer-macos.helper.Renderer.plist",
+       "~/Library/Preferences/com.electron.razer-macos.plist",
+       "~/Library/Saved Application State/com.electron.razer-macos.savedState"
+      ]
+     }
+    ]
+   }
+  ],
+  "depends_on": {
+   "macos": {}
+  },
+  "deprecated": false,
+  "disabled": true,
+  "auto_updates": null,
+  "homepage": "https://github.com/1kc/razer-macos",
+  "variations": {},
+  "desc": "Open source colour effects manager for Razer devices",
+  "url": "https://github.com/1kc/razer-macos/releases/download/v0.4.10/Razer.macOS-0.4.10-universal.dmg",
+  "sha256": "9f57f928adb31ca843dbf2047a7d6ea308eceaccb50620792535d1fcd7ec73ca"
+ },
+ {
+  "token": "1password@nightly",
+  "name": [
+   "1Password Nightly"
+  ],
+  "version": "latest",
+  "artifacts": [
+   {
+    "app": [
+     "1Password.app"
+    ],
+    "target": "/Applications/1Password.app"
+   },
+   {
+    "zap": [
+     {
+      "trash": [
+       "~/Library/Application Scripts/2BUA8C4S2C.com.1password",
+       "~/Library/Application Scripts/2BUA8C4S2C.com.1password.browser-helper",
+       "~/Library/Application Scripts/com.1password.1password-launcher",
+       "~/Library/Application Scripts/com.1password.browser-support",
+       "~/Library/Application Support/1Password",
+       "~/Library/Application Support/CrashReporter/1Password*.plist",
+       "~/Library/Containers/2BUA8C4S2C.com.1password.browser-helper",
+       "~/Library/Containers/com.1password.1password-launcher",
+       "~/Library/Containers/com.1password.browser-support",
+       "~/Library/Group Containers/*.com.1password",
+       "~/Library/Group Containers/*.com.agilebits",
+       "~/Library/Logs/DiagnosticReports/1Password*",
+       "~/Library/Preferences/*1password.plist",
+       "~/Library/Saved Application State/com.1password.1password.savedState"
+      ]
+     }
+    ]
+   }
+  ],
+  "depends_on": {
+   "macos": {
+    ">=": [
+     "12"
+    ]
+   }
+  },
+  "deprecated": false,
+  "disabled": false,
+  "auto_updates": null,
+  "homepage": "https://1password.com/",
+  "variations": {
+   "golden_gate": {
+    "url": "https://c.1password.com/dist/1P/mac8/1Password-latest.NIGHTLY-x86_64.zip"
+   },
+   "tahoe": {
+    "url": "https://c.1password.com/dist/1P/mac8/1Password-latest.NIGHTLY-x86_64.zip"
+   },
+   "sequoia": {
+    "url": "https://c.1password.com/dist/1P/mac8/1Password-latest.NIGHTLY-x86_64.zip"
+   },
+   "sonoma": {
+    "url": "https://c.1password.com/dist/1P/mac8/1Password-latest.NIGHTLY-x86_64.zip"
+   },
+   "ventura": {
+    "url": "https://c.1password.com/dist/1P/mac8/1Password-latest.NIGHTLY-x86_64.zip"
+   },
+   "monterey": {
+    "url": "https://c.1password.com/dist/1P/mac8/1Password-latest.NIGHTLY-x86_64.zip"
+   },
+   "x86_64_linux": {
+    "url": "https://c.1password.com/dist/1P/mac8/1Password-latest.NIGHTLY-x86_64.zip"
+   }
+  },
+  "desc": "Password manager",
+  "url": "https://c.1password.com/dist/1P/mac8/1Password-latest.NIGHTLY-aarch64.zip",
+  "sha256": "no_check"
+ },
+ {
+  "token": "zoom-for-it-admins",
+  "name": [
+   "Zoom for IT Admins"
+  ],
+  "version": "7.2.5.90525",
+  "artifacts": [
+   {
+    "uninstall": [
+     {
+      "launchctl": "us.zoom.ZoomDaemon",
+      "signal": [
+       "KILL",
+       "us.zoom.xos"
+      ],
+      "pkgutil": "us.zoom.pkg.videomeeting",
+      "delete": [
+       "/Applications/zoom.us.app",
+       "/Library/Audio/Plug-Ins/HAL/ZoomAudioDevice.driver",
+       "/Library/Internet Plug-Ins/ZoomUsPlugIn.plugin",
+       "/Library/Logs/DiagnosticReports/zoom.us*",
+       "/Library/PrivilegedHelperTools/us.zoom.ZoomDaemon"
+      ]
+     }
+    ]
+   },
+   {
+    "pkg": [
+     "ZoomInstallerIT.pkg"
+    ]
+   },
+   {
+    "zap": [
+     {
+      "trash": [
+       "/Library/Preferences/us.zoom.config.plist",
+       "~/.zoomus",
+       "~/Desktop/Zoom",
+       "~/Documents/Zoom",
+       "~/Library/Application Scripts/*.ZoomClient3rd",
+       "~/Library/Application Support/CloudDocs/session/containers/iCloud.us.zoom.videomeetings",
+       "~/Library/Application Support/CloudDocs/session/containers/iCloud.us.zoom.videomeetings.plist",
+       "~/Library/Application Support/CrashReporter/zoom.us*",
+       "~/Library/Application Support/zoom.us",
+       "~/Library/Caches/us.zoom.xos",
+       "~/Library/Cookies/us.zoom.xos.binarycookies",
+       "~/Library/Group Containers/*.ZoomClient3rd",
+       "~/Library/HTTPStorages/us.zoom.xos",
+       "~/Library/HTTPStorages/us.zoom.xos.binarycookies",
+       "~/Library/Internet Plug-Ins/ZoomUsPlugIn.plugin",
+       "~/Library/Logs/zoom.us",
+       "~/Library/Logs/zoominstall.log",
+       "~/Library/Logs/ZoomPhone",
+       "~/Library/Mobile Documents/iCloud~us~zoom~videomeetings",
+       "~/Library/Preferences/us.zoom.airhost.plist",
+       "~/Library/Preferences/us.zoom.caphost.plist",
+       "~/Library/Preferences/us.zoom.Transcode.plist",
+       "~/Library/Preferences/us.zoom.xos.Hotkey.plist",
+       "~/Library/Preferences/us.zoom.xos.plist",
+       "~/Library/Preferences/us.zoom.ZoomAutoUpdater.plist",
+       "~/Library/Preferences/ZoomChat.plist",
+       "~/Library/Safari/PerSiteZoomPreferences.plist",
+       "~/Library/SafariTechnologyPreview/PerSiteZoomPreferences.plist",
+       "~/Library/Saved Application State/us.zoom.xos.savedState",
+       "~/Library/WebKit/us.zoom.xos"
+      ]
+     }
+    ]
+   }
+  ],
+  "depends_on": {
+   "macos": {}
+  },
+  "deprecated": false,
+  "disabled": false,
+  "auto_updates": true,
+  "homepage": "https://www.zoom.us/",
+  "variations": {},
+  "desc": "Video communication and virtual meeting platform",
+  "url": "https://cdn.zoom.us/prod/7.2.5.90525/ZoomInstallerIT.pkg",
+  "sha256": "f880af3051cdc08a89d94575227570fe2d7d7a155ca7632be7fe66598de8a089"
+ },
+ {
+  "token": "tailscale-app",
+  "name": [
+   "Tailscale"
+  ],
+  "version": "1.106.5",
+  "artifacts": [
+   {
+    "uninstall": [
+     {
+      "quit": "io.tailscale.ipn.macsys",
+      "login_item": "Tailscale",
+      "pkgutil": "com.tailscale.ipn.macsys",
+      "delete": [
+       "/usr/local/bin/tailscale",
+       "/usr/local/share/man/man8/tssentineld.8"
+      ]
+     }
+    ]
+   },
+   {
+    "pkg": [
+     "Tailscale-1.106.5-macos.pkg"
+    ]
+   },
+   {
+    "zap": [
+     {
+      "trash": [
+       "/Library/Tailscale",
+       "~/Library/Application Scripts/*.io.tailscale.ipn.macsys",
+       "~/Library/Application Scripts/group.W5364U7YZB.io.tailscale.shared",
+       "~/Library/Application Scripts/io.tailscale.ipn.macsys",
+       "~/Library/Application Scripts/io.tailscale.ipn.macsys.login-item-helper",
+       "~/Library/Application Scripts/io.tailscale.ipn.macsys.share-extension",
+       "~/Library/Application Scripts/io.tailscale.ipn.macsys.widgets",
+       "~/Library/Caches/io.tailscale.ipn.macsys",
+       "~/Library/Containers/io.tailscale.ipn.macos.network-extension",
+       "~/Library/Containers/io.tailscale.ipn.macsys",
+       "~/Library/Containers/io.tailscale.ipn.macsys.login-item-helper",
+       "~/Library/Containers/io.tailscale.ipn.macsys.share-extension",
+       "~/Library/Containers/io.tailscale.ipn.macsys.widgets",
+       "~/Library/Containers/Tailscale",
+       "~/Library/Group Containers/*.io.tailscale.ipn.macsys",
+       "~/Library/Group Containers/group.W5364U7YZB.io.tailscale.shared",
+       "~/Library/HTTPStorages/io.tailscale.ipn.macsys",
+       "~/Library/HTTPStorages/io.tailscale.ipn.macsys.binarycookies",
+       "~/Library/Preferences/io.tailscale.ipn.macsys.plist"
+      ]
+     }
+    ]
+   }
+  ],
+  "depends_on": {
+   "macos": {
+    ">=": [
+     "13"
+    ]
+   }
+  },
+  "deprecated": false,
+  "disabled": false,
+  "auto_updates": true,
+  "homepage": "https://tailscale.com/",
+  "variations": {},
+  "desc": "Mesh VPN based on WireGuard",
+  "url": "https://pkgs.tailscale.com/stable/Tailscale-1.106.5-macos.pkg",
+  "sha256": "69f0bc28f15215b8b48b8406683c690980624ef04e7dd665c150d2cd8bd7d5ba"
+ }
+]

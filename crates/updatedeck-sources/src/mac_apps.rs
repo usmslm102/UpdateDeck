@@ -96,7 +96,19 @@ pub fn bundle_observation(path: &Path, info: &BundleInfo) -> Observation {
     }
 
     let apple = info.bundle_id.as_deref().is_some_and(|id| id.starts_with("com.apple."));
-    if info.mas_receipt {
+    let web_app = info.bundle_id.as_deref().is_some_and(crate::catalog::is_browser_web_app);
+    if web_app {
+        // A browser's "Install app" shortcut: it opens the live website, and
+        // the browser maintains the shortcut itself.
+        o.kind = "Web app".into();
+        o.installed_version = None;
+        o.notes.push(
+            "Web app shortcut made by your browser. It opens the website, which is always the current version, so there is nothing to update here."
+                .into(),
+        );
+        o.check = CheckResult::Current { available: None };
+        o.action = Some(NextAction::none());
+    } else if info.mas_receipt {
         o.provenance = Some(Provenance::MacAppStoreReceipt);
         o.notes
             .push("Installed from the Mac App Store (App Store receipt found in the app).".into());

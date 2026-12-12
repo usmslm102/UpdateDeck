@@ -4,6 +4,7 @@
 //! `cargo run -p updatedeck-sources --example scan_report [-- --rows] [--offline]`
 //!
 //! Uses the app's saved settings; `--offline` turns every online check off.
+//! `--suggest-github` only lists the GitHub repositories apps name themselves.
 
 use std::time::Instant;
 
@@ -12,6 +13,16 @@ use updatedeck_core::model::*;
 use updatedeck_core::reconcile::{ReconcileInput, group_counts, reconcile};
 
 fn main() {
+    if std::env::args().any(|a| a == "--suggest-github") {
+        let roots = updatedeck_sources::mac_apps::default_roots();
+        for app in updatedeck_sources::mac_apps::list_bundles(&roots) {
+            let s = updatedeck_sources::github::suggest_repos(&app);
+            if !s.is_empty() {
+                println!("{} -> {}", app.display(), s.join(", "));
+            }
+        }
+        return;
+    }
     let show_rows = std::env::args().any(|a| a == "--rows");
     let mut settings = updatedeck_core::settings::default_path()
         .map(|p| updatedeck_core::settings::load(&p))
@@ -20,6 +31,7 @@ fn main() {
         settings.online = updatedeck_core::settings::OnlineChecks {
             app_feeds: false,
             app_store: false,
+            app_catalog: false,
             dev_registries: false,
         };
     }

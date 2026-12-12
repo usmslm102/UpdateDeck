@@ -49,17 +49,29 @@ fn link_button(id: impl Into<ElementId>, link: &Link) -> Button {
         .on_click(move |_, _, cx| cx.open_url(&url))
 }
 
-pub fn render_details(row: &AppRow, now: UnixTime, cx: &App) -> AnyElement {
+/// `extra` is shown right after "What to do" (e.g. the GitHub link section).
+pub fn render_details(row: &AppRow, now: UnixTime, extra: Option<AnyElement>, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
 
     let explanation: String = match &row.status {
         RowStatus::SecurityUpdate => "A newer version that fixes security problems is available. Update this first.".into(),
-        RowStatus::UpdateAvailable => "A newer version is available from the source that installed it.".into(),
-        RowStatus::UpToDate => format!(
-            "{} confirmed this is the newest version for your installed channel.",
-            row.source.map(|s| s.label()).unwrap_or("The update source")
-        ),
+        RowStatus::UpdateAvailable => match row.source {
+            Some(SourceId::VendorFeeds) => "The app's own update feed offers a newer version.".into(),
+            Some(SourceId::MacAppStore) => "The App Store has a newer version.".into(),
+            Some(SourceId::HomebrewCatalog) => "Homebrew's app catalog lists a newer version of this app.".into(),
+            Some(SourceId::GitHubReleases) => "The app's GitHub repository has a newer release.".into(),
+            _ => "A newer version is available from the source that installed it.".into(),
+        },
+        RowStatus::UpToDate => match row.source {
+            Some(SourceId::HomebrewCatalog) => "This is the newest version Homebrew's app catalog lists.".into(),
+            Some(SourceId::GitHubReleases) => "This is the newest release in the app's GitHub repository.".into(),
+            Some(s) => format!(
+                "{} confirmed this is the newest version for your installed channel.",
+                s.label()
+            ),
+            None => row.notes.first().cloned().unwrap_or_else(|| "Nothing to update.".into()),
+        },
         RowStatus::CouldntCheck { reason } => reason.clone(),
         RowStatus::Checking => "A source that may know this app is still being checked.".into(),
     };
@@ -205,6 +217,7 @@ pub fn render_details(row: &AppRow, now: UnixTime, cx: &App) -> AnyElement {
                 .child(div().text_sm().child(explanation)),
         )
         .child(todo)
+        .children(extra)
         .children(security)
         .child(versions)
         .children(links)

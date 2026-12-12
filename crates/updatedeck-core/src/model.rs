@@ -42,6 +42,11 @@ pub enum SourceId {
     VendorFeeds,
     /// Mac App Store listing for apps with an App Store receipt.
     MacAppStore,
+    /// Homebrew's public cask catalog, matched to app bundles that Homebrew
+    /// did not install (by app name *and* bundle identifier).
+    HomebrewCatalog,
+    /// Releases of a GitHub repository the person linked to an app.
+    GitHubReleases,
     /// Developer packages.
     NpmGlobal,
     PnpmGlobal,
@@ -88,6 +93,8 @@ impl SourceId {
             SourceId::Pacman => "Pacman",
             SourceId::AppImage => "AppImage",
             SourceId::VendorFeeds => "App update feeds",
+            SourceId::HomebrewCatalog => "Homebrew catalog",
+            SourceId::GitHubReleases => "GitHub releases",
         }
     }
 
@@ -101,6 +108,8 @@ impl SourceId {
                 | SourceId::Apt
                 | SourceId::VendorFeeds
                 | SourceId::MacAppStore
+                | SourceId::HomebrewCatalog
+                | SourceId::GitHubReleases
                 | SourceId::NpmGlobal
                 | SourceId::PnpmGlobal
                 | SourceId::BunGlobal
@@ -127,6 +136,16 @@ impl SourceId {
         }
     }
 
+    /// How much a verdict from this source counts when several sources
+    /// checked the same app. Lower wins. An app's own feed, its store or the
+    /// package manager that installed it outrank a third-party catalog.
+    pub fn authority(self) -> u8 {
+        match self {
+            SourceId::HomebrewCatalog => 1,
+            _ => 0,
+        }
+    }
+
     /// Whether checking this source contacts the network directly (vendor
     /// feeds, store lookups, package registries). Shown in Settings.
     pub fn uses_network(self) -> bool {
@@ -134,6 +153,8 @@ impl SourceId {
             self,
             SourceId::VendorFeeds
                 | SourceId::MacAppStore
+                | SourceId::HomebrewCatalog
+                | SourceId::GitHubReleases
                 | SourceId::NpmGlobal
                 | SourceId::PnpmGlobal
                 | SourceId::BunGlobal
