@@ -210,15 +210,23 @@ pub fn uv_receipt_source(receipt: &str, tool: &str) -> Result<Option<String>, St
         .and_then(|t| t.get("requirements"))
         .and_then(|r| r.as_array())
         .ok_or_else(unknown)?;
-    let req = reqs
-        .iter()
-        .find(|r| {
-            r.get("name")
-                .and_then(|n| n.as_str())
-                .is_some_and(|n| pypi_name(n) == pypi_name(tool))
-        })
-        .and_then(|r| r.as_table())
-        .ok_or_else(unknown)?;
+    let table = v.get("tool").and_then(toml::Value::as_table).ok_or_else(unknown)?;
+    if v.len() != 1
+        || table
+            .keys()
+            .any(|k| !matches!(k.as_str(), "requirements" | "python" | "entrypoints" | "version"))
+    {
+        return Err(unknown());
+    }
+    let mut matches = reqs.iter().filter(|r| {
+        r.get("name")
+            .and_then(|n| n.as_str())
+            .is_some_and(|n| pypi_name(n) == pypi_name(tool))
+    });
+    let req = matches.next().and_then(|r| r.as_table()).ok_or_else(unknown)?;
+    if matches.next().is_some() {
+        return Err(unknown());
+    }
     for key in ["git", "url", "path", "directory", "editable", "index"] {
         if let Some(src) = req.get(key) {
             let shown = src.as_str().map(crate::util::redact_url).unwrap_or_else(|| key.to_string());
@@ -397,6 +405,13 @@ impl SourceAdapter for UvTools {
 }
 
 /// Whether a pip requirement points somewhere other than the package index.
+fn requirement_name(s: &str) -> &str {
+    s.trim()
+        .split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_' | '.'))
+        .next()
+        .unwrap_or("")
+}
+
 /// Only a plainly named requirement counts as an index install: it starts
 /// with a letter or digit and has no `/`, `\\`, `:` or `@` (so no URL, VCS
 /// link, `name @ url`, relative, home, absolute or Windows path), and isn't
@@ -404,11 +419,34 @@ impl SourceAdapter for UvTools {
 /// installs; `../tool`, `projects/tool`, `C:\\src\\tool` and `.` aren't.
 pub fn spec_is_non_index(spec: &str) -> bool {
     let s = spec.trim();
-    let named = s.starts_with(|c: char| c.is_ascii_alphanumeric())
+    let name = requirement_name(s);
+    let suffix = s[name.len()..].trim_start();
+    let named = (suffix.is_empty() || suffix.starts_with(['[', ';', '<', '>', '=', '!', '~']))
+        && name.ends_with(|c: char| c.is_ascii_alphanumeric())
+        && s.starts_with(|c: char| c.is_ascii_alphanumeric())
         && !s.contains(['/', '\\', ':', '@'])
-        && ![".whl", ".tar.gz", ".zip", ".tar.bz2", ".tgz"]
-            .iter()
-            .any(|ext| s.to_ascii_lowercase().ends_with(ext));
+        && ![
+            ".whl",
+            ".tar.gz",
+            ".zip",
+            ".tar.bz2",
+            ".tgz",
+            ".tar",
+            ".tar.xz",
+            ".txz",
+            ".tbz",
+            ".tbz2",
+            ".tlz",
+            ".tar.lz",
+            ".tar.lzma",
+            ".tar.z",
+            ".tar.zst",
+            ".gz",
+            ".bz2",
+            ".xz",
+        ]
+        .iter()
+        .any(|ext| name.to_ascii_lowercase().ends_with(ext));
     !named
 }
 
@@ -435,7 +473,10 @@ pub fn parse_pipx(json: &str) -> Result<Vec<PyTool>, String> {
                 });
                 continue;
             };
-            let non_index = spec_is_non_index(&spec).then(|| format!("installed from {}", crate::util::redact_url(&spec)));
+            let non_index = (get("package").is_none()
+                || spec_is_non_index(&spec)
+                || pypi_name(requirement_name(&spec)) != pypi_name(&package))
+            .then(|| format!("installed from {}", crate::util::redact_url(&spec)));
             // Absent is fine; present but not a list of strings is a record
             // UpdateDeck doesn't understand, so the name isn't sent.
             let raw_args = main.and_then(|m| m.get("pip_args"));
@@ -454,16 +495,10 @@ pub fn parse_pipx(json: &str) -> Result<Vec<PyTool>, String> {
                 });
                 continue;
             };
-            // `-i URL`, `-iURL`, `--index-url=URL`, `--extra-index-url`,
-            // `--no-index`, `-f`, `--find-links`…: any index option at all.
             let unsure_index = pip_args
                 .iter()
-                .any(|a| {
-                    let a = a.trim();
-                    (a.starts_with("-i") || a.starts_with("-f"))
-                        || (a.starts_with("--") && (a.contains("index") || a.contains("find-links")))
-                })
-                .then(|| "it was installed with another package index".to_string());
+                .any(|a| !matches!(a.as_str(), "--quiet" | "-q" | "--verbose" | "-v" | "--no-cache-dir"))
+                .then(|| "its pip options may change where it came from".to_string());
             out.push(PyTool {
                 name: package,
                 version: get("package_version"),
@@ -552,6 +587,8 @@ mod tests {
         let git = "[tool]\nrequirements = [{ name = \"specify-cli\", git = \"https://github.com/example/spec-kit.git\" }]\n";
         assert!(uv_receipt_source(git, "specify-cli").unwrap().unwrap().contains("github.com"));
         let pypi = "[tool]\nrequirements = [{ name = \"osxphotos\" }]\npython = \"3.12\"\n";
+        assert!(uv_receipt_source("[tool]\nrequirements=[{name='x'},{name='X',index='corp'}]", "x").is_err());
+        assert!(uv_receipt_source(&format!("{pypi}\n[tool.options]\nindex='private'"), "osxphotos").is_err());
         assert_eq!(uv_receipt_source(pypi, "osxphotos"), Ok(None));
         // Anything the record doesn't plainly say is unknown, not "PyPI".
         assert!(uv_receipt_source("not toml [", "osxphotos").is_err());
@@ -590,6 +627,8 @@ mod tests {
             "~/tool",
             "/opt/tool",
             "tool-1.0.tar.gz",
+            "tool-1.0.tar.xz",
+            "tool-1.0.tar",
             "Tool-1.0-py3-none-any.WHL",
             "git+https://g.example/t.git",
             "t @ file:///x",
@@ -683,6 +722,7 @@ mod tests {
             r#"["-ihttps://p.example/simple"]"#,
             r#"["--index-url=https://p.example"]"#,
             r#"["--no-index"]"#,
+            r#"["-r","internal.txt"]"#,
             r#"["-f","./wheels"]"#,
             r#""--index-url https://p.example""#,
             r#"["--quiet", 7]"#,
@@ -693,6 +733,7 @@ mod tests {
         for spec in [r#""""#, r#""  ""#, r#""t --index-url https://p.example""#] {
             assert!(parse_pipx(&rec("[]", spec)).unwrap()[0].unsure_index.is_some(), "{spec}");
         }
+        assert!(parse_pipx(&rec("[]", r#""different==1""#)).unwrap()[0].non_index.is_some());
         let plain = &parse_pipx(&rec("[]", r#""t""#)).unwrap()[0];
         assert!(plain.unsure_index.is_none() && plain.non_index.is_none());
     }

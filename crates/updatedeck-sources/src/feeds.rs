@@ -246,6 +246,35 @@ pub struct ElectronConfig {
     pub channel: Option<String>,
 }
 
+// Only the unambiguous flat subset emitted by electron-builder. Never
+// substitute public GitHub for an unknown, private or authenticated source.
+fn public_github_config(text: &str) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    for line in text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+    {
+        let Some((key, raw)) = line.split_once(':') else {
+            return false;
+        };
+        let value = raw.trim();
+        if !seen.insert(key)
+            || value.is_empty()
+            || !value.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.'\"".contains(&c))
+            || !match key {
+                "provider" | "owner" | "repo" | "channel" | "releaseType" | "updaterCacheDirName" | "vPrefixedTagName" => true,
+                "host" => value == "github.com",
+                "private" => value == "false",
+                "protocol" => value == "https",
+                _ => false,
+            }
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// Parse `app-update.yml`.
 pub fn parse_app_update_yml(text: &str) -> ElectronConfig {
     let y = yaml_scalars(text);
@@ -253,10 +282,14 @@ pub fn parse_app_update_yml(text: &str) -> ElectronConfig {
     let provider = get("provider").unwrap_or_default();
     let feed = match provider.as_str() {
         "github" => match (get("owner"), get("repo")) {
-            _ if get("private").as_deref() == Some("true") => {
-                Err("The app updates from a private GitHub repository, which needs the vendor's credentials.".into())
+            _ if !public_github_config(text) => {
+                Err("The app’s settings don’t confirm a public GitHub feed. Use its built-in updater.".into())
             }
-            (Some(owner), Some(repo)) => Ok(ElectronFeed::GitHub { owner, repo }),
+            (Some(owner), Some(repo))
+                if crate::github::parse_repo(&format!("{owner}/{repo}")) == Some(format!("{owner}/{repo}")) =>
+            {
+                Ok(ElectronFeed::GitHub { owner, repo })
+            }
             _ => Err("The app's GitHub update settings are incomplete.".into()),
         },
         "generic" => match get("url") {
@@ -671,6 +704,20 @@ mod tests {
 
     #[test]
     fn electron_github_config() {
+        for extra in [
+            "private: true # internal",
+            "host: github.corp",
+            "token: abc",
+            "owner: other",
+            "  private: true",
+            "'private': true",
+        ] {
+            assert!(
+                parse_app_update_yml(&format!("provider: github\nowner: team\nrepo: app\n{extra}"))
+                    .feed
+                    .is_err()
+            );
+        }
         let cfg = parse_app_update_yml(
             "owner: pingdotgg\nrepo: t3code\nprovider: github\nreleaseType: release\nupdaterCacheDirName: t3code-updater\n",
         );

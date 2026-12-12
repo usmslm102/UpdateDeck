@@ -31,33 +31,8 @@ const ANALYTICS_URL: &str = "https://formulae.brew.sh/api/analytics/cask-install
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/data/github-apps.json");
 
 fn bundle_ids(e: &CaskEntry) -> Vec<String> {
-    if !e.quit_ids.is_empty() {
-        return e.quit_ids.clone();
-    }
-    // The catalog's ids include file names from the cask's zap list
-    // (`md.obsidian.plist`) next to their stems (`md.obsidian`); keep the
-    // stems. Extra ids are harmless: an app must match its `.app` name too.
-    const FILE_TYPES: [&str; 11] = [
-        "plist",
-        "savedstate",
-        "sfl",
-        "sfl2",
-        "sfl3",
-        "sfl4",
-        "binarycookies",
-        "json",
-        "log",
-        "db",
-        "sqlite",
-    ];
-    e.ids
-        .iter()
-        .filter(|i| {
-            let last = i.rsplit('.').next().unwrap_or("");
-            i.contains('.') && !FILE_TYPES.contains(&last) && !i.starts_with("com.apple.") && !i.contains(['*', ' ', '/'])
-        })
-        .cloned()
-        .collect()
+    // Only unambiguous application identities belong in the shipped list.
+    if e.ids.len() == 1 { e.ids.clone() } else { Vec::new() }
 }
 
 fn main() {

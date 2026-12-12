@@ -50,6 +50,9 @@ pub fn parse_repo(input: &str) -> Option<String> {
     let s = input.trim().trim_end_matches('/');
     let s = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")).unwrap_or(s);
     let s = s.strip_prefix("www.").unwrap_or(s);
+    if input.contains("://") && !s.starts_with("github.com/") {
+        return None;
+    }
     let path = s.strip_prefix("github.com/").unwrap_or(s);
     let mut parts = path.split('/');
     let owner = parts.next()?;
@@ -75,7 +78,7 @@ pub fn parse_repo(input: &str) -> Option<String> {
         "notifications",
         "site",
     ];
-    if RESERVED.contains(&owner.to_lowercase().as_str()) {
+    if owner.contains('.') || RESERVED.contains(&owner.to_lowercase().as_str()) {
         return None;
     }
     (valid_part(owner) && valid_part(repo)).then(|| format!("{owner}/{repo}"))
@@ -603,6 +606,7 @@ mod tests {
         assert_eq!(parse_repo("https://gitlab.com/o/r"), None);
         assert_eq!(parse_repo("o r/x"), None);
         assert_eq!(parse_repo("justone"), None);
+        assert_eq!(parse_repo("https://gitlab.example/internal-tool"), None);
         assert_eq!(parse_repo("github.com/apps/claude"), None);
     }
 

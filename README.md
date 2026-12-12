@@ -135,7 +135,7 @@ Package managers answer from their own local catalogs. The checks below contact 
 | Mac App Store | The current listing for each App Store app, by bundle ID, in this Mac's region | Apple's public lookup (`itunes.apple.com/lookup`) |
 | Homebrew's app catalog | The whole public cask catalog as one file (~2 MB compressed), revalidated with its ETag at most every 3 hours. **Nothing about your apps is sent**: matching happens on your Mac | `formulae.brew.sh/api/cask.json` |
 | GitHub releases (built-in list, apps you link) | Where `github.com/<owner>/<repo>/releases/latest` redirects (the newest release's tag); not the rate-limited API, and no download | github.com |
-| Developer packages | The newest version of each global package or toolchain. Package names go to the registries npm and pnpm are configured to use (as when you run `npm outdated -g`), and crate names to crates.io; packages npm leaves out of `npm outdated` are confirmed one by one with `npm view` | npm/pnpm (through your own npm config), crates.io's index, the Rust release servers (`rustup check`) |
+| Developer packages | Checks public npm packages individually after confirming their install source and registry settings. Sends public crate names to crates.io. | registry.npmjs.org, crates.io's index, the Rust release servers (`rustup check`) |
 | Python tools and Bun packages (**off by default**) | The newest version of each uv/pipx tool and Bun global package, by name. These tools can be installed from a private index UpdateDeck can't always detect, so this check is opt-in. Even when it's on, a name is only sent when it plainly came from the public registry: with another registry or index configured (`.npmrc`, `bunfig.toml`, `pip.conf`, `uv.toml`, `UV_CONFIG_FILE`, `PIP_CONFIG_FILE`, the matching environment variables, or `PIP_NO_INDEX` / `UV_NO_INDEX`), an unreadable config file, or an install record UpdateDeck can't read, the package is "Couldn't check" and its name isn't sent | PyPI, the npm registry |
 | WinGet (Windows) | `winget list`, which refreshes WinGet's own catalogs. UpdateDeck never accepts WinGet's source agreements for you. The PowerShell module is loaded with `-ExecutionPolicy Bypass`, for that one process only, so that Windows' default policy doesn't block it; the script it runs is fixed text inside UpdateDeck | WinGet's configured sources |
 
@@ -264,7 +264,7 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
 
 **Homebrew's app catalog (macOS).** This is how the open-source app [Latest](https://github.com/mangerlahn/Latest) covers most apps too: Homebrew maintains versions for about 8,000 Mac apps, whether or not Homebrew installed them.
 - UpdateDeck downloads the catalog, keeps a ~1.3 MB index of it next to its cache, and parses it as a stream (the full JSON is ~20 MB).
-- **Strict matching.** An app matches a cask only if the cask installs an `.app` with the same file name *and* names the app's exact bundle ID in its uninstall or zap records. Casks that install through a `.pkg` and name no app match by their `uninstall.quit` bundle ID alone. Latest also accepts a unique name match without a bundle ID; UpdateDeck doesn't.
+- **Strict matching.** An app matches a cask only if the cask installs an `.app` with the same file name *and* names the app's exact bundle ID in its uninstall or zap records. A quit list alone cannot establish which app a package installs. Cleanup paths contribute IDs only from preferences and saved application state files.
 - Same-named apps with a different bundle ID (two unrelated apps called "Orca") are ignored. When `x` and `x@beta` both match, the plain cask wins. Ties with the same version (`zoom` and `zoom-for-it-admins`) are fine; others are left alone.
 - **Versions.** The catalog's per-macOS and per-architecture `variations` are applied. The marketing version is compared with `CFBundleShortVersionString`. If the two are numbered differently, the build numbers decide when both exist (Brave); otherwise the result is "Couldn't check". If a newer version needs a newer macOS, the row says so.
 - Disabled and `latest` casks are skipped. A deprecated cask can still show an update, but never "Up to date".
@@ -272,7 +272,7 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
 - If the catalog can't be downloaded, an index up to 3 days old is used, and the source notes say so. Older than that, the source fails and its apps go back to "Couldn't check".
 
 **GitHub releases (macOS: built-in list and apps you link).** Many small apps are only published as GitHub release downloads, with no feed and no catalog entry. macOS doesn't keep the download address for most browsers, so UpdateDeck can't find the repository by itself. Two things tell it where to look:
-- **The built-in list** of popular apps, in [`crates/updatedeck-sources/data/github-apps.json`](crates/updatedeck-sources/data/github-apps.json) (241 apps, built into the binary).
+- **The built-in list** of popular apps, in [`crates/updatedeck-sources/data/github-apps.json`](crates/updatedeck-sources/data/github-apps.json) (193 apps, built into the binary).
   - An app matches only when both its `.app` name and its bundle ID match an entry.
   - It is used only for apps with no update feed of their own (no Sparkle feed, no Electron `app-update.yml`) and outside the App Store. Like Homebrew's catalog, it ranks below the app's own feed, the App Store and the package manager that installed it.
   - The details panel shows which repository was used, with **Use a different repository…** to override it.
@@ -309,8 +309,8 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
 - **npm:** each Node install in a known place (Homebrew, system, nvm, fnm, the Windows installer) is asked with its own npm, so `.npmrc` registries apply. Installs that share a global folder are listed once.
   - nvm and fnm installs get a command that activates the right Node first, such as `nvm use 24.22.1 && npm install -g npm@latest`.
   - Linked, git, GitHub-shorthand, local-path, tarball and aliased (`name@npm:other`) installs are "Couldn't check".
-- **pnpm:** `pnpm ls -g` and `pnpm outdated -g`.
-- **Bun:** Bun's global `package.json`, compared with the npm registry's `latest` tag (only with "Python tools and Bun packages" on).
+- **pnpm:** uses the global package list. Both npm and pnpm need a matching package identity, a valid version, the corresponding public npm tarball URL and public registry settings. Missing download URLs are common, including for bundled tools. These packages remain visible as “Couldn't check”. Private registries are skipped.
+- **Bun:** Bun's global manifest, text lockfile and installed package must agree before the package is compared with the npm registry's `latest` tag (only with "Python tools and Bun packages" on).
 - **cargo:** `~/.cargo/.crates2.json`, compared with the crates.io sparse index. Yanked and pre-release versions are skipped; git and path installs can't be checked.
 - **rustup:** `rustup check`, for each channel toolchain and rustup itself.
 - **uv tools:** `uv tool list`, plus each tool's `uv-receipt.toml` to tell PyPI installs from git, URL and path installs. PyPI's latest version is the comparison (only with "Python tools and Bun packages" on). A receipt UpdateDeck can't fully read means "Couldn't check", and the name isn't sent.
@@ -330,12 +330,13 @@ A successful build is not proof that a scan works, so this section lists exactly
 | | macOS | Ubuntu | Windows |
 |---|---|---|---|
 | Build (release) | ✅ | ✅ (in a container) | ❌ never built: CI is set up to build it but hasn't run (the repository isn't published yet) |
-| Fixture/unit tests | ✅ 119 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ never run |
+| Fixture/unit tests | ✅ 117 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ never run |
 | Real scan, headless (`scan_report`) | ✅ | ✅ | ❌ |
 | Real scan in the GUI | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
 | 5,000-row smoke test | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
 
 **macOS 26.7.3 on an Apple M4 (10 cores, 16 GB):**
+- After tightening source checks, a release scan with saved settings completed in 2.394 s. The first inventory arrived in 30 ms. Of 143 rows, 18 had updates, 78 were current and 47 could not be checked. Homebrew took 897 ms, App Store 114 ms, GitHub 1.802 s and app feeds 2.393 s (one unreadable). The optional cask catalog was disabled. npm (363 ms) and pnpm (39 ms) omitted download URLs for all three installed packages, so none received a public lookup. The positive registry comparison path was tested with fixtures.
 - A real Homebrew + Applications-folder scan of this machine: 61 formulae, 18 casks and 69 app bundles, reconciled to 135 rows.
 - The real data turned up several cases, each of which now has a regression fixture:
   - self-updating casks that `brew outdated` called current;
@@ -345,7 +346,7 @@ A successful build is not proof that a scan works, so this section lists exactly
 - The results were checked against `brew outdated` and the bundles' `Info.plist` files.
 - With online checks on, a scan of the same machine gave 143 rows: 74 apps and 69 developer packages. The full scan took 1.9–2.5 s, and the app update feeds were the slowest source (~2 s for 16 feeds).
   - Real updates found through app feeds and the App Store included IINA, iTerm2, Postgres.app, Orca (an Electron app with a GitHub feed) and Windows App (Mac App Store). Each was checked against the vendor's feed or the App Store listing by hand.
-  - Real developer updates found: npm and corepack (npm global), `@pnpm/exe` (pnpm global), osxphotos (uv tools) and Rust stable (rustup). Each was checked against `npm view`, `uv tool list --outdated` or `rustup check`.
+  - Earlier scans (before requiring download URLs for npm and pnpm) found: npm and corepack (npm global), `@pnpm/exe` (pnpm global), osxphotos (uv tools) and Rust stable (rustup). Each was checked against `npm view`, `uv tool list --outdated` or `rustup check`.
   - These correctly stayed "Couldn't check":
     - a uv tool installed from git;
     - App Store apps that only have an iPhone listing;

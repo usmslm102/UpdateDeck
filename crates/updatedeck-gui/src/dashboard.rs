@@ -1419,7 +1419,7 @@ impl Dashboard {
                 .child(row(
                     "set-dev",
                     "Developer packages",
-                    "Asks npm, pnpm, crates.io and the Rust release servers for the newest versions of your global packages and toolchains. This sends the names of your global npm and pnpm packages to the registries npm and pnpm are set up to use, and the names of crates installed from crates.io to crates.io.",
+                    "Checks global npm and pnpm packages only when their install records and registry settings point to public npm. Sends those names to npm and public crate names to crates.io. Also checks Rust toolchains.",
                     current.dev_registries,
                     |o, v| o.dev_registries = v,
                 ))

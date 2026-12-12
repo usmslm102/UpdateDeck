@@ -44,7 +44,7 @@ const REVALIDATE_AFTER_SECS: u64 = 3 * 60 * 60;
 /// When the catalog can't be reached, a cached index is still used for this
 /// long; after that its "no update" answers aren't trusted.
 const USABLE_OFFLINE_SECS: u64 = 3 * 24 * 60 * 60;
-const INDEX_FORMAT: u32 = 3;
+const INDEX_FORMAT: u32 = 4;
 const INDEX_FILE: &str = "homebrew-cask-index.json";
 
 // ---------------------------------------------------------------- Index
@@ -61,10 +61,6 @@ pub struct CaskEntry {
     pub app_names: Vec<String>,
     /// Bundle identifiers named in uninstall/zap records, lowercased.
     pub ids: Vec<String>,
-    /// Bundle identifiers of the apps the cask asks to quit before
-    /// uninstalling (`uninstall.quit`), lowercased: exactly the cask's apps.
-    #[serde(default)]
-    pub quit_ids: Vec<String>,
     /// Minimum macOS version, e.g. "13".
     pub min_macos: Option<String>,
     pub deprecated: bool,
@@ -179,11 +175,22 @@ fn file_name(path: &str) -> &str {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
 }
 
-/// App names, bundle identifiers and quit identifiers from a cask's artifacts.
-fn artifact_keys(artifacts: &[Value]) -> (Vec<String>, Vec<String>, Vec<String>) {
+fn app_id(id: &str) -> bool {
+    id.contains('.')
+        && !id.starts_with("com.apple.")
+        && id.split('.').all(|part| {
+            !part.is_empty()
+                && !part.contains("helper")
+                && !matches!(part, "agent" | "updater" | "daemon" | "loginitem")
+                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+/// App names and bundle identifiers from a cask's artifacts.
+fn artifact_keys(artifacts: &[Value]) -> (Vec<String>, Vec<String>) {
     let mut names = Vec::new();
     let mut ids = Vec::new();
-    let mut quit_ids = Vec::new();
+
     let mut add_name = |n: &str| {
         let n = file_name(n).to_lowercase();
         if n.ends_with(".app") && !names.contains(&n) {
@@ -218,29 +225,27 @@ fn artifact_keys(artifacts: &[Value]) -> (Vec<String>, Vec<String>, Vec<String>)
             for d in directives.iter().filter_map(Value::as_object) {
                 for (k, v) in d {
                     match k.as_str() {
-                        // Bundle identifiers of running apps, packages, jobs.
-                        "quit" | "pkgutil" | "launchctl" | "signal" | "login_item" => {
-                            for s in strings(v) {
-                                if s.contains('.') && !s.contains('/') {
-                                    ids.push(s.to_lowercase());
-                                    if key == "uninstall" && k == "quit" && !s.contains('*') {
-                                        quit_ids.push(s.to_lowercase());
-                                    }
-                                }
+                        "quit" | "signal" if key == "uninstall" => {
+                            for id in strings(v).into_iter().map(str::to_lowercase).filter(|id| app_id(id)) {
+                                ids.push(id);
                             }
                         }
-                        // Paths: app bundles to delete, and preference or
-                        // support files named after the bundle identifier.
-                        "delete" | "trash" | "rmdir" => {
-                            for p in strings(v) {
+                        "delete" | "trash" => {
+                            for path in strings(v) {
                                 if key == "uninstall" && k == "delete" {
-                                    add_name(p);
+                                    add_name(path);
                                 }
-                                let base = file_name(p).trim_end_matches('*');
-                                if base.contains('.') {
-                                    ids.push(base.to_lowercase());
-                                    if let Some((stem, _)) = base.rsplit_once('.') {
-                                        ids.push(stem.to_lowercase());
+                                let path = path.to_lowercase();
+                                for (folder, suffix) in [
+                                    ("~/library/preferences/", ".plist"),
+                                    ("~/library/saved application state/", ".savedstate"),
+                                ] {
+                                    if let Some(id) = path
+                                        .strip_prefix(folder)
+                                        .and_then(|x| x.strip_suffix(suffix))
+                                        .filter(|id| app_id(id))
+                                    {
+                                        ids.push(id.to_owned());
                                     }
                                 }
                             }
@@ -253,9 +258,8 @@ fn artifact_keys(artifacts: &[Value]) -> (Vec<String>, Vec<String>, Vec<String>)
     }
     ids.sort();
     ids.dedup();
-    quit_ids.sort();
-    quit_ids.dedup();
-    (names, ids, quit_ids)
+
+    (names, ids)
 }
 
 fn min_macos(depends_on: &Value) -> Option<String> {
@@ -321,10 +325,9 @@ fn entry_from(c: RawCask, key: Option<&str>) -> Option<CaskEntry> {
             .and_then(|v| v.get("artifacts"))
             .and_then(Value::as_array)
             .unwrap_or(&c.artifacts);
-        let (app_names, ids, quit_ids) = artifact_keys(artifacts);
-        // Casks that install apps through a .pkg often name no .app; their
-        // `quit` identifiers still say exactly which apps they install.
-        if app_names.is_empty() && quit_ids.is_empty() {
+        let (app_names, ids) = artifact_keys(artifacts);
+        // Even a pkg can quit unrelated apps. Require the installed app name too.
+        if app_names.is_empty() {
             return None;
         }
         let depends_on = variation.and_then(|v| v.get("depends_on")).unwrap_or(&c.depends_on);
@@ -334,7 +337,6 @@ fn entry_from(c: RawCask, key: Option<&str>) -> Option<CaskEntry> {
             version,
             app_names,
             ids,
-            quit_ids,
             min_macos: min_macos(depends_on),
             deprecated: c.deprecated,
             auto_updates: c.auto_updates.unwrap_or(false),
@@ -348,12 +350,10 @@ fn entry_from(c: RawCask, key: Option<&str>) -> Option<CaskEntry> {
     }
 }
 
-/// Lookup by `.app` file name, and by bundle identifier for casks that
-/// install through a .pkg and name no app.
+/// Lookup by app filename with exact bundle identifier confirmation.
 pub struct Catalog {
     entries: Vec<CaskEntry>,
     by_name: HashMap<String, Vec<usize>>,
-    pkg_by_quit_id: HashMap<String, Vec<usize>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -371,22 +371,13 @@ pub enum CatalogMatch<'a> {
 impl Catalog {
     pub fn new(entries: Vec<CaskEntry>) -> Self {
         let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
-        let mut pkg_by_quit_id: HashMap<String, Vec<usize>> = HashMap::new();
+
         for (i, e) in entries.iter().enumerate() {
             for n in &e.app_names {
                 by_name.entry(n.clone()).or_default().push(i);
             }
-            if e.app_names.is_empty() {
-                for q in &e.quit_ids {
-                    pkg_by_quit_id.entry(q.clone()).or_default().push(i);
-                }
-            }
         }
-        Self {
-            entries,
-            by_name,
-            pkg_by_quit_id,
-        }
+        Self { entries, by_name }
     }
 
     pub fn len(&self) -> usize {
@@ -414,12 +405,7 @@ impl Catalog {
                 }
                 strong
             }
-            // A .pkg cask that names no app: its `quit` list must name this
-            // exact bundle identifier.
-            None => match bid.as_ref().and_then(|b| self.pkg_by_quit_id.get(b)) {
-                Some(idxs) => idxs.iter().map(|&i| &self.entries[i]).collect(),
-                None => return CatalogMatch::None,
-            },
+            None => return CatalogMatch::None,
         };
         if strong.len() == 1 {
             return CatalogMatch::One(strong[0]);
@@ -828,11 +814,11 @@ mod tests {
         assert_eq!(cat.find("Nope.app", Some("dev.zed.Zed")), CatalogMatch::None);
         // zoom and zoom-for-it-admins: same app, same version.
         assert!(matches!(cat.find("zoom.us.app", Some("us.zoom.xos")), CatalogMatch::One(e) if e.version == "7.2.5.90525"));
-        // A .pkg cask that names no app matches by its exact `quit` id only.
-        match cat.find("Tailscale.app", Some("io.tailscale.ipn.macsys")) {
-            CatalogMatch::One(e) => assert_eq!(e.token, "tailscale-app"),
-            other => panic!("{other:?}"),
-        }
+        assert_eq!(cat.find("Tailscale.app", Some("io.tailscale.ipn.macsys")), CatalogMatch::None);
+        let (_, ids) = artifact_keys(&[
+            serde_json::json!({"zap":[{"trash":["~/Library/Caches/io.github.keycastr","~/Library/Preferences/io.github.keycastr.plist","~/Library/Preferences/com.app.helper.plist"]}]}),
+        ]);
+        assert_eq!(ids, ["io.github.keycastr"]);
         assert_eq!(cat.find("Tailscale.app", Some("io.tailscale.other")), CatalogMatch::None);
         assert!(matches!(cat.find("zed.app", Some("dev.zed.Zed")), CatalogMatch::One(_)));
     }
