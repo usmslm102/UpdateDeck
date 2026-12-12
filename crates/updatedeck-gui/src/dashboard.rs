@@ -28,6 +28,7 @@ use updatedeck_core::reconcile::{ReconcileInput, reconcile};
 use updatedeck_core::session::{ScanSession, SourceState};
 use updatedeck_core::settings::{self, Settings};
 use updatedeck_core::{fixture, timefmt};
+use updatedeck_sources::self_update::{self, AppUpdate};
 
 use crate::details;
 use crate::metrics::Metrics;
@@ -116,6 +117,12 @@ pub struct Dashboard {
     settings_path: Option<std::path::PathBuf>,
     /// Settings couldn't be read or saved: shown until a save succeeds.
     settings_problem: Option<String>,
+    /// A newer UpdateDeck release, once the check has found one.
+    app_update: Option<AppUpdate>,
+    /// Whether this launch may look for a newer UpdateDeck (never for
+    /// fixture, smoke-test or screenshot runs), and whether it already did.
+    app_update_allowed: bool,
+    app_update_checked: bool,
     selected: Option<AppRow>,
     /// The selected app's bundle, for linking it to GitHub (by row key).
     github_target: Option<(String, Option<GithubTarget>)>,
@@ -202,6 +209,9 @@ impl Dashboard {
             settings,
             settings_path,
             settings_problem: settings_problem.map(|p| format!("{p} Online checks are off until you change Settings.")),
+            app_update: None,
+            app_update_allowed: opts.fixture_rows.is_none() && !opts.smoke_test && opts.screenshots.is_none(),
+            app_update_checked: false,
             selected: None,
             github_target: None,
             origin: DataOrigin::Empty,
@@ -249,6 +259,7 @@ impl Dashboard {
             DataOrigin::Empty => true,
             _ => false,
         };
+        this.check_app_update(cx);
         if opts.auto_scan && stale_cache {
             // Start after the first frame so the window paints first.
             cx.on_next_frame(window, |this, window, cx| this.start_scan(window, cx));
@@ -400,6 +411,8 @@ impl Dashboard {
         if self.scanning() {
             return;
         }
+        // Turned on in Settings since launch: look now, once.
+        self.check_app_update(cx);
         let adapters = updatedeck_sources::default_adapters(&self.settings);
         if adapters.is_empty() {
             return;
@@ -524,6 +537,28 @@ impl Dashboard {
                 cx.notify();
             }
         }
+    }
+
+    /// Once per launch, when allowed and turned on: is a newer UpdateDeck
+    /// out? A failed check is only logged; it never gets in the way.
+    fn check_app_update(&mut self, cx: &mut Context<Self>) {
+        if self.app_update_checked || !self.app_update_allowed || !self.settings.online.app_updates {
+            return;
+        }
+        self.app_update_checked = true;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { self_update::check(self_update::CURRENT) })
+                .await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(found) => {
+                    this.app_update = found;
+                    cx.notify();
+                }
+                Err(e) => eprintln!("[updatedeck] update check: {e}"),
+            });
+        })
+        .detach();
     }
 
     fn after_scan_done(&mut self, cx: &mut Context<Self>) {
@@ -1050,13 +1085,50 @@ impl Dashboard {
                     .into_any_element(),
             );
         }
+        if let Some(update) = &self.app_update
+            && self.settings.skipped_app_update.as_deref() != Some(update.version.as_str())
+        {
+            let link = Link::new("UpdateDeck release", update.url.clone());
+            let version = update.version.clone();
+            return Some(
+                strip(false)
+                    .child(div().flex_1().child(format!(
+                        "UpdateDeck {} is available. You have {}.",
+                        update.version,
+                        self_update::CURRENT
+                    )))
+                    .when(link.is_safe_to_open(), |el| {
+                        let url = link.url.clone();
+                        el.child(
+                            Button::new("app-update-open")
+                                .xsmall()
+                                .outline()
+                                .icon(IconName::ExternalLink)
+                                .label("Download")
+                                .on_click(move |_, _, cx| cx.open_url(&url)),
+                        )
+                    })
+                    .child(
+                        Button::new("app-update-later")
+                            .xsmall()
+                            .ghost()
+                            .label("Later")
+                            .tooltip("Hide this until a newer version is out")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.settings.skipped_app_update = Some(version.clone());
+                                this.save_settings(cx);
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
         if self.settings.online_notice_seen {
             return None;
         }
         Some(
             strip(false)
                 .child(div().flex_1().child(
-                    "UpdateDeck also checks online for newer versions: app feeds, the App Store, Homebrew's app catalog and package registries. It only asks for version numbers; it never downloads or installs anything.",
+                    "UpdateDeck also checks online for newer versions: app feeds, the App Store, Homebrew's app catalog, package registries and UpdateDeck's own releases. It only asks for version numbers; it never downloads or installs anything.",
                 ))
                 .child(
                     Button::new("notice-settings")
@@ -1428,6 +1500,13 @@ impl Dashboard {
                     "Also looks up uv and pipx tools on PyPI and Bun's global packages on the npm registry, by name. These tools can come from a private index UpdateDeck can't always detect, so a private package's name could reach a public registry. Tools UpdateDeck knows came from elsewhere are never sent. Needs Developer packages.",
                     current.package_names,
                     |o, v| o.package_names = v,
+                ))
+                .child(row(
+                    "set-app-updates",
+                    "UpdateDeck updates",
+                    "Reads UpdateDeck's public releases feed on GitHub once per launch and tells you when a newer UpdateDeck is out. Nothing about your apps is sent, and UpdateDeck never updates itself: you download the new version.",
+                    current.app_updates,
+                    |o, v| o.app_updates = v,
                 ))
                 .when(cfg!(windows), |b| {
                     b.child(row(

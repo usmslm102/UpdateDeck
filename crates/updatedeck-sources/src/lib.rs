@@ -26,6 +26,7 @@ pub mod net;
 pub mod node;
 pub mod python;
 pub mod rust;
+pub mod self_update;
 pub mod util;
 pub mod windows_apps;
 pub mod winget;

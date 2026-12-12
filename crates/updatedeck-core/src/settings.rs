@@ -37,6 +37,10 @@ pub struct OnlineChecks {
     /// WinGet (Windows): `winget list` refreshes WinGet's catalogs from the
     /// network when they are older than a few minutes.
     pub winget: bool,
+    /// UpdateDeck's own releases on GitHub (the public releases feed), read
+    /// once per launch to say when a newer UpdateDeck is out. Nothing about
+    /// installed apps is sent, and UpdateDeck never updates itself.
+    pub app_updates: bool,
 }
 
 impl Default for OnlineChecks {
@@ -48,6 +52,7 @@ impl Default for OnlineChecks {
             dev_registries: true,
             package_names: false,
             winget: true,
+            app_updates: true,
         }
     }
 }
@@ -62,6 +67,7 @@ impl OnlineChecks {
             dev_registries: false,
             package_names: false,
             winget: false,
+            app_updates: false,
         }
     }
 }
@@ -77,6 +83,9 @@ pub struct Settings {
     /// Apps the person linked to a GitHub repository: lowercased bundle
     /// identifier → `owner/repo`. Checked with the app-feed switch.
     pub github_repos: BTreeMap<String, String>,
+    /// A newer UpdateDeck version the person chose to hear about later: its
+    /// notice stays hidden until an even newer one is out.
+    pub skipped_app_update: Option<String>,
 }
 
 /// `<data dir>/UpdateDeck/settings.json` (or under `UPDATEDECK_DATA_DIR`).
@@ -121,6 +130,8 @@ mod tests {
     fn defaults_and_partial_files() {
         assert!(Settings::default().online.app_feeds);
         assert!(!Settings::default().online.package_names);
+        assert!(Settings::default().online.app_updates, "on for a first launch");
+        assert!(!OnlineChecks::none().app_updates);
         // A switch the file doesn't mention is off.
         let s: Settings = serde_json::from_str(r#"{"online":{"app_feeds":true}}"#).unwrap();
         assert!(s.online.app_feeds && !s.online.app_store && !s.online.dev_registries && !s.online.winget);

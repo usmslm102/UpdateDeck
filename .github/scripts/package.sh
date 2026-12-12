@@ -128,6 +128,13 @@ PLIST
     echo "Source: updatedeck" > "$stage/shlibs/debian/control"
     cp "$bin" "$stage/shlibs/updatedeck"
     depends=$(cd "$stage/shlibs" && dpkg-shlibdeps -O updatedeck 2>/dev/null | sed -n 's/^shlibs:Depends=//p')
+    # Libraries loaded at run time (dlopen), so shlibdeps cannot see them.
+    for lib in libvulkan1 libxkbcommon-x11-0 libwayland-client0; do
+        case ", $depends," in
+            *", $lib "* | *", $lib,"*) ;;
+            *) depends="${depends:+$depends, }$lib" ;;
+        esac
+    done
     size=$(du -sk "$root" | cut -f1)
     mkdir -p "$root/DEBIAN"
     cat > "$root/DEBIAN/control" <<CONTROL
@@ -138,7 +145,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: UpdateDeck contributors <https://github.com/usmslm102/UpdateDeck/issues>
 Installed-Size: $size
-Depends: ${depends:+$depends, }libvulkan1, libxkbcommon-x11-0, libwayland-client0
+Depends: $depends
 Recommends: mesa-vulkan-drivers
 Homepage: https://github.com/usmslm102/UpdateDeck
 Description: Read-only control panel for software updates
