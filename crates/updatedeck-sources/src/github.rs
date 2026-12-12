@@ -1,4 +1,9 @@
-//! GitHub releases for apps the person linked to a repository.
+//! GitHub releases: for apps the person linked to a repository, and for
+//! popular apps on UpdateDeck's built-in list (`data/github-apps.json`).
+//!
+//! The person's own links come first. The built-in list is third-party
+//! knowledge: it is only used for apps that declare no update feed of their
+//! own, and it ranks like a catalog when sources disagree.
 //!
 //! Many small Mac apps are published only as GitHub release downloads, with
 //! no update feed and no catalog entry. UpdateDeck can't know the repository
@@ -18,7 +23,10 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
 
 use updatedeck_core::engine::{AdapterError, ScanContext, SourceAdapter};
 use updatedeck_core::model::*;
@@ -93,6 +101,27 @@ pub fn version_from_tag(tag: &str, app_name: &str) -> Option<String> {
     (ok && !v.is_empty()).then(|| v.to_string())
 }
 
+/// `desktop-v2025.1.0` → (`desktop-v`, `2025.1.0`): the text before the
+/// first digit, and the rest.
+pub fn split_tag(tag: &str) -> Option<(&str, &str)> {
+    let i = tag.find(|c: char| c.is_ascii_digit())?;
+    let v = tag[i..].trim();
+    (!v.is_empty()).then(|| (&tag[..i], v))
+}
+
+/// The version in a tag. With `prefix` (from the built-in list, for
+/// repositories that publish several products), the tag must start with it;
+/// otherwise the rules of [`version_from_tag`] apply.
+pub fn tag_version(tag: &str, app_name: &str, prefix: Option<&str>) -> Option<String> {
+    match prefix {
+        Some(p) => {
+            let (pre, v) = split_tag(tag)?;
+            pre.eq_ignore_ascii_case(p).then(|| v.to_string())
+        }
+        None => version_from_tag(tag, app_name),
+    }
+}
+
 /// Where `/releases/latest` redirected: `Some(Some(tag))` for a release page,
 /// `Some(None)` when the repository has no "latest" release (GitHub sends
 /// you to the release list), `None` for anything else.
@@ -135,8 +164,8 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// Compare the installed version with a release tag.
-pub fn release_verdict(installed: Option<&str>, tag: &str, app_name: &str) -> CheckResult {
-    let Some(latest) = version_from_tag(tag, app_name) else {
+pub fn release_verdict(installed: Option<&str>, tag: &str, app_name: &str, prefix: Option<&str>) -> CheckResult {
+    let Some(latest) = tag_version(tag, app_name, prefix) else {
         return CheckResult::Unknown {
             reason: format!(
                 "The repository's newest release is tagged “{tag}”, which doesn't look like a version of this app (the repository may publish several products)."
@@ -165,6 +194,56 @@ pub fn release_verdict(installed: Option<&str>, tag: &str, app_name: &str) -> Ch
             reason: format!("Couldn't compare {installed} with the release tag {tag}."),
         },
     }
+}
+
+// ---------------------------------------------------------------- Built-in list
+
+/// One app on the built-in list: where a popular app publishes its releases.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownApp {
+    pub name: String,
+    /// `owner/repo`.
+    pub repo: String,
+    /// The `.app` file name, e.g. `Maccy.app`.
+    pub app: String,
+    /// Bundle identifiers of the app; one must match the installed app.
+    pub bundle_ids: Vec<String>,
+    /// Tag text before the version when it isn't `v` or nothing, for
+    /// repositories that publish several products (e.g. `desktop-v`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_prefix: Option<String>,
+    /// Where the entry comes from. `homebrew:<cask>` entries are refreshed by
+    /// the `gen_github_apps` example; anything else is kept as written.
+    pub source: String,
+}
+
+/// The file format of `data/github-apps.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KnownAppsFile {
+    pub about: Vec<String>,
+    pub updated: String,
+    pub apps: Vec<KnownApp>,
+}
+
+pub const KNOWN_APPS_JSON: &str = include_str!("../data/github-apps.json");
+
+/// The built-in list (empty if the embedded file doesn't parse; a test makes
+/// sure it does).
+pub fn known_apps() -> &'static [KnownApp] {
+    static LIST: OnceLock<Vec<KnownApp>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        serde_json::from_str::<KnownAppsFile>(KNOWN_APPS_JSON)
+            .map(|f| f.apps)
+            .unwrap_or_default()
+    })
+}
+
+/// The built-in entry for an installed app: same `.app` name and one of the
+/// entry's bundle identifiers, or nothing.
+pub fn find_known<'a>(list: &'a [KnownApp], app_file_name: &str, bundle_id: Option<&str>) -> Option<&'a KnownApp> {
+    let bid = bundle_id?;
+    list.iter()
+        .find(|k| k.app.eq_ignore_ascii_case(app_file_name) && k.bundle_ids.iter().any(|b| b.eq_ignore_ascii_case(bid)))
 }
 
 // ---------------------------------------------------------------- Suggestions
@@ -290,7 +369,30 @@ pub struct GitHubReleases {
     pub roots: Vec<PathBuf>,
 }
 
-fn check_app(path: &Path, info: &BundleInfo, repo: &str, http: &Http) -> Observation {
+/// Why an app is checked against a repository.
+#[derive(Debug, Clone)]
+enum Origin {
+    /// The person linked it.
+    Linked(String),
+    /// UpdateDeck's built-in list.
+    Known(KnownApp),
+}
+
+impl Origin {
+    fn repo(&self) -> &str {
+        match self {
+            Origin::Linked(r) => r,
+            Origin::Known(k) => &k.repo,
+        }
+    }
+}
+
+fn check_app(path: &Path, info: &BundleInfo, origin: &Origin, http: &Http) -> Observation {
+    let repo = origin.repo();
+    let prefix = match origin {
+        Origin::Known(k) => k.tag_prefix.as_deref(),
+        Origin::Linked(_) => None,
+    };
     let path_str = path.to_string_lossy().to_string();
     let name = path
         .file_stem()
@@ -306,13 +408,25 @@ fn check_app(path: &Path, info: &BundleInfo, repo: &str, http: &Http) -> Observa
     }
     let repo_url = format!("https://github.com/{repo}");
     o.links.push(Link::new("Repository on GitHub", repo_url.clone()));
-    o.notes.push(format!(
-        "You linked this app to github.com/{repo}. UpdateDeck compares it with the newest published release there."
-    ));
+    match origin {
+        Origin::Linked(_) => o.notes.push(format!(
+            "You linked this app to github.com/{repo}. UpdateDeck compares it with the newest published release there."
+        )),
+        Origin::Known(k) => {
+            o.secondary = true;
+            o.notes.push(format!(
+                "{} publishes its releases at github.com/{repo} (UpdateDeck's built-in list of popular apps; entry from {}). UpdateDeck compares this copy with the newest published release there. You can link a different repository in the details panel.",
+                k.name, k.source
+            ));
+        }
+    }
     let latest_url = format!("{repo_url}/releases/latest");
     o.check = match http.final_url(&latest_url) {
         Err(NetError::Status(404)) => CheckResult::Unknown {
             reason: format!("github.com/{repo} wasn't found (it may be private, renamed or deleted)."),
+        },
+        Err(NetError::Status(429)) => CheckResult::Unknown {
+            reason: "GitHub asked UpdateDeck to slow down (HTTP 429); try again in a few minutes.".into(),
         },
         Err(e) => CheckResult::Unknown {
             reason: format!("Couldn't reach github.com/{repo}: {e}."),
@@ -320,7 +434,7 @@ fn check_app(path: &Path, info: &BundleInfo, repo: &str, http: &Http) -> Observa
         Ok(final_url) => match tag_from_final_url(&final_url, repo) {
             Some(Some(tag)) => {
                 o.links.push(Link::new(format!("Release {tag}"), final_url.clone()));
-                release_verdict(info.short_version.as_deref(), &tag, &name)
+                release_verdict(info.short_version.as_deref(), &tag, &name, prefix)
             }
             Some(None) => CheckResult::Unknown {
                 reason: format!("github.com/{repo} has no published release marked “latest”."),
@@ -356,11 +470,8 @@ impl SourceAdapter for GitHubReleases {
     }
     fn scan(&self, ctx: &ScanContext) -> Result<SourceOutput, AdapterError> {
         if !cfg!(target_os = "macos") {
-            return Err(AdapterError::Unavailable("GitHub links are only used on macOS so far".into()));
-        }
-        if self.repos.is_empty() {
             return Err(AdapterError::Unavailable(
-                "no app is linked to a GitHub repository (select an app to link one)".into(),
+                "GitHub releases are only checked on macOS so far".into(),
             ));
         }
         if !self.enabled {
@@ -373,23 +484,47 @@ impl SourceAdapter for GitHubReleases {
         } else {
             self.roots.clone()
         };
-        let apps: Vec<(PathBuf, BundleInfo, String)> = list_bundles(&roots)
+        let known = known_apps();
+        let (mut linked, mut listed) = (0, 0);
+        let apps: Vec<(PathBuf, BundleInfo, Origin)> = list_bundles(&roots)
             .into_iter()
             .filter_map(|p| {
                 let info = read_bundle(&p)?;
-                let repo = self.repos.get(&info.bundle_id.as_deref()?.to_lowercase())?.clone();
-                Some((p, info, repo))
+                let bid = info.bundle_id.clone()?;
+                if info.mas_receipt || bid.starts_with("com.apple.") {
+                    return None;
+                }
+                // The person's own link wins.
+                if let Some(repo) = self.repos.get(&bid.to_lowercase()) {
+                    linked += 1;
+                    return Some((p, info, Origin::Linked(repo.clone())));
+                }
+                // The built-in list only for apps without a feed of their
+                // own: the app's feed is the authority when it has one.
+                let has_feed = info.sparkle_feed.is_some() || p.join("Contents/Resources/app-update.yml").is_file();
+                if has_feed {
+                    return None;
+                }
+                let file = p.file_name()?.to_string_lossy().to_string();
+                let k = find_known(known, &file, Some(&bid))?.clone();
+                listed += 1;
+                Some((p, info, Origin::Known(k)))
             })
             .collect();
+        if apps.is_empty() {
+            return Err(AdapterError::Unavailable(format!(
+                "no installed app is linked to a GitHub repository or on the built-in list of {} apps",
+                known.len()
+            )));
+        }
         ctx.progress(format!("Checking {} GitHub repositories…", apps.len()));
         let http = Http::new(Duration::from_secs(15));
-        let results = crate::net::map_parallel(&apps, 4, ctx, |(p, info, repo)| check_app(p, info, repo, &http));
+        let results = crate::net::map_parallel(&apps, 4, ctx, |(p, info, origin)| check_app(p, info, origin, &http));
         ctx.check_cancelled()?;
         let observations: Vec<Observation> = results.into_iter().flatten().collect();
         let notes = vec![format!(
-            "{} linked apps found; {} links in Settings.",
-            observations.len(),
-            self.repos.len()
+            "{linked} apps you linked, {listed} from the built-in list of {} popular apps.",
+            known.len()
         )];
         Ok(SourceOutput {
             observations,
@@ -449,25 +584,28 @@ mod tests {
     #[test]
     fn verdicts() {
         assert_eq!(
-            release_verdict(Some("0.11.0"), "v0.12.1", "disktree"),
+            release_verdict(Some("0.11.0"), "v0.12.1", "disktree", None),
             CheckResult::Outdated {
                 available: "0.12.1".into(),
                 security: None
             }
         );
         assert!(matches!(
-            release_verdict(Some("0.11.0"), "v0.11.0", "disktree"),
+            release_verdict(Some("0.11.0"), "v0.11.0", "disktree", None),
             CheckResult::Current { .. }
         ));
         assert!(matches!(
-            release_verdict(Some("0.38.0"), "cua-spaces-v0.41.71", "CuaDriver"),
+            release_verdict(Some("0.38.0"), "cua-spaces-v0.41.71", "CuaDriver", None),
             CheckResult::Unknown { .. }
         ));
         assert!(matches!(
-            release_verdict(Some("2026.1"), "v1.2", "X"),
+            release_verdict(Some("2026.1"), "v1.2", "X", None),
             CheckResult::Unknown { .. }
         ));
-        assert!(matches!(release_verdict(None, "v1.2", "X"), CheckResult::Unknown { .. }));
+        assert!(matches!(
+            release_verdict(None, "v1.2", "X", None),
+            CheckResult::Unknown { .. }
+        ));
     }
 
     #[test]
@@ -493,5 +631,47 @@ mod tests {
             vec!["tobi/disktree".to_string(), "someone/disk-tree".to_string()]
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn built_in_list_parses_and_is_well_formed() {
+        let list = known_apps();
+        assert!(!list.is_empty(), "data/github-apps.json didn't parse");
+        for k in list {
+            assert_eq!(parse_repo(&k.repo).as_deref(), Some(k.repo.as_str()), "{k:?}");
+            assert!(k.app.to_lowercase().ends_with(".app"), "{k:?}");
+            assert!(!k.bundle_ids.is_empty(), "{k:?}");
+            assert!(!k.source.is_empty(), "{k:?}");
+        }
+        // One entry per app.
+        let mut seen = std::collections::HashSet::new();
+        for k in list {
+            assert!(seen.insert(k.app.to_lowercase()), "duplicate app {}", k.app);
+        }
+    }
+
+    #[test]
+    fn known_app_matching_and_prefixes() {
+        let list = vec![KnownApp {
+            name: "Bitwarden".into(),
+            repo: "bitwarden/clients".into(),
+            app: "Bitwarden.app".into(),
+            bundle_ids: vec!["com.bitwarden.desktop".into()],
+            tag_prefix: Some("desktop-v".into()),
+            source: "test".into(),
+        }];
+        assert!(find_known(&list, "bitwarden.app", Some("com.bitwarden.desktop")).is_some());
+        assert!(find_known(&list, "Bitwarden.app", Some("com.example.other")).is_none());
+        assert!(find_known(&list, "Other.app", Some("com.bitwarden.desktop")).is_none());
+        // The monorepo's latest release is for another product: not trusted.
+        assert!(matches!(
+            release_verdict(Some("2025.1.0"), "cli-v2025.2.0", "Bitwarden", Some("desktop-v")),
+            CheckResult::Unknown { .. }
+        ));
+        assert!(matches!(
+            release_verdict(Some("2025.1.0"), "desktop-v2025.2.0", "Bitwarden", Some("desktop-v")),
+            CheckResult::Outdated { .. }
+        ));
+        assert_eq!(split_tag("v1.2"), Some(("v", "1.2")));
     }
 }

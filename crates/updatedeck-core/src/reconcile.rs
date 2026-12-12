@@ -160,7 +160,11 @@ fn build_row(
             let definite = matches!(o.check, CheckResult::Outdated { .. } | CheckResult::Current { .. });
             (
                 !definite,
-                if definite { o.source.authority() } else { 0 },
+                if definite {
+                    o.source.authority().max(u8::from(o.secondary))
+                } else {
+                    0
+                },
                 check_rank(&o.check),
                 !o.source.checks_updates(),
                 i,

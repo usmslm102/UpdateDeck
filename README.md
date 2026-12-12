@@ -7,7 +7,7 @@ UpdateDeck is a fast, local-first control panel for software updates on Windows,
 - which updates are security fixes;
 - the one safe thing to do next for each app.
 
-It covers apps (package managers, the Applications folder, the update feeds apps declare, the App Store, Homebrew's public app catalog, and the GitHub releases of apps you link) and, in a separate **Developer** view, developer packages: Homebrew formulae, global npm/pnpm/Bun packages, `cargo install` crates, rustup toolchains, and uv/pipx tools.
+It covers apps (package managers, the Applications folder, the update feeds apps declare, the App Store, Homebrew's public app catalog, and GitHub releases, for popular apps on a built-in list and apps you link) and, in a separate **Developer** view, developer packages: Homebrew formulae, global npm/pnpm/Bun packages, `cargo install` crates, rustup toolchains, and uv/pipx tools.
 
 It explains everything in plain language, so you don't need to know what a package manager is.
 
@@ -128,7 +128,7 @@ Package managers answer from their own local catalogs. The checks below contact 
 | App update feeds | The Sparkle appcast in the app's `Info.plist` (`SUFeedURL`), or the `latest-mac.yml` named by the app's Electron `app-update.yml` | The vendor's own feed, or the app's GitHub releases |
 | Mac App Store | The current listing for each App Store app, by bundle ID, in this Mac's region | Apple's public lookup (`itunes.apple.com/lookup`) |
 | Homebrew's app catalog | The whole public cask catalog as one file (~2 MB compressed), revalidated with its ETag at most every 3 hours. **Nothing about your apps is sent**: matching happens on your Mac | `formulae.brew.sh/api/cask.json` |
-| GitHub releases (apps you link) | Where `github.com/<owner>/<repo>/releases/latest` redirects (the newest release's tag); not the rate-limited API, and no download | github.com |
+| GitHub releases (built-in list, apps you link) | Where `github.com/<owner>/<repo>/releases/latest` redirects (the newest release's tag); not the rate-limited API, and no download | github.com |
 | Developer packages | The newest version of each global package or toolchain | npm/pnpm (through your own npm config), the npm registry (Bun), crates.io's index, PyPI, the Rust release servers (`rustup check`) |
 
 The rules for these requests:
@@ -177,7 +177,7 @@ The app also shows this matrix under **Sources**. *Detect* means it can list ins
 | App update feeds (Sparkle, Electron) | macOS | Yes | Yes (online) | Yes | No | Available |
 | Mac App Store | macOS | Yes | Partial (online; Mac listings only) | Yes | No | Available |
 | Homebrew's app catalog (apps Homebrew didn't install) | macOS | — | Partial (online; strict name + bundle ID match) | Partial | No | Available |
-| GitHub releases (apps you link) | macOS | — | Yes (online) | Yes | No | Available |
+| GitHub releases (built-in list, apps you link) | macOS | — | Yes (online) | Yes | No | Available |
 | APT | Ubuntu | Yes | Yes | Yes | No | Available |
 | npm / pnpm / Bun global packages | All | Yes | Yes (online) | Yes | No | Available |
 | `cargo install` crates | All | Yes | Yes (online) | Yes | No | Available |
@@ -256,13 +256,34 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
 - **The catalog is a third-party record.** An app's own feed, the App Store or the package manager that installed it outrank it. For example, Postgres.app's own feed offers 2.9.7 for the installed 2.x line, while the catalog lists 3.0; the feed wins.
 - If the catalog can't be downloaded, an index up to 3 days old is used, and the source notes say so. Older than that, the source fails and its apps go back to "Couldn't check".
 
-**GitHub releases (macOS, apps you link).** Many small apps are only published as GitHub release downloads, with no feed and no catalog entry. macOS doesn't keep the download address for most browsers, so UpdateDeck can't find the repository by itself.
-- In the details panel of an app UpdateDeck couldn't check, **Link a GitHub repository…** asks for `owner/repo` or a github.com link.
+**GitHub releases (macOS: built-in list and apps you link).** Many small apps are only published as GitHub release downloads, with no feed and no catalog entry. macOS doesn't keep the download address for most browsers, so UpdateDeck can't find the repository by itself. Two things tell it where to look:
+- **The built-in list** of popular apps, in [`crates/updatedeck-sources/data/github-apps.json`](crates/updatedeck-sources/data/github-apps.json) (244 apps, built into the binary).
+  - An app matches only when both its `.app` name and its bundle ID match an entry.
+  - It is used only for apps with no update feed of their own (no Sparkle feed, no Electron `app-update.yml`) and outside the App Store. Like Homebrew's catalog, it ranks below the app's own feed, the App Store and the package manager that installed it.
+  - The details panel shows which repository was used, with **Use a different repository…** to override it.
+- **Your links.** In the details panel of an app UpdateDeck couldn't check, **Link a GitHub repository…** asks for `owner/repo` or a github.com link. A link always wins over the built-in list.
 - **Suggestions:** UpdateDeck suggests a repository when the app names one itself. That means a bundle ID like `io.github.owner.repo`, or a `github.com/owner/repo` address inside the app's executable whose repository name matches the app's. Library addresses inside the binary are ignored. You confirm before anything is checked.
 - **The check:** where `/releases/latest` redirects (the newest published, non-pre-release release), compared with the installed version.
   - Tags such as `v1.2.3`, `release-1.2.3` and `AppName-v1.2.3` are understood.
   - A tag naming another product is "Couldn't check", never a match. Monorepos publish several products; for example, `trycua/cua`'s latest release is `cua-spaces-v0.41.71`.
-- Links are stored in `settings.json` (bundle ID → repository) and follow the App update feeds switch.
+- Links are stored in `settings.json` (bundle ID → repository). Both the list and links follow the App update feeds switch.
+
+**Updating the built-in list.** Each entry looks like this:
+
+```json
+{
+  "name": "Maccy",
+  "repo": "p0deje/Maccy",
+  "app": "Maccy.app",
+  "bundle_ids": ["org.p0deje.Maccy"],
+  "source": "homebrew:maccy"
+}
+```
+
+- `tag_prefix` (optional) is for repositories that tag several products, such as `"desktop-v"`. The newest release's tag must then start with it.
+- `source` says where the entry came from. Generated entries start with `homebrew:`; anything else (for example `"manual: checked against the app's About window"`) marks an entry added by hand.
+- To regenerate: `cargo run --release -p updatedeck-sources --example gen_github_apps -- --write`. It takes Homebrew casks whose downloads are GitHub releases and that had at least 2,000 installs in the last year (`--min-installs N` changes this). It keeps a cask only if the repository's newest release tag is a version of the app at least as new as Homebrew's. Hand-written entries are kept. It runs in about a minute; without `--write` it only prints what it would change.
+- The generator skips repositories whose newest release belongs to another product, such as Bitwarden's (`web-v…`) and NetNewsWire's (`iOS-…`). Those apps can still be linked by hand, but the check will say "Couldn't check" until the desktop app is the newest release.
 
 **Mac App Store (macOS).**
 - Apps with an App Store receipt are looked up in one request, in the store of the Mac's region.
@@ -293,7 +314,7 @@ A successful build is not proof that a scan works, so this section lists exactly
 | | macOS | Ubuntu | Windows |
 |---|---|---|---|
 | Build (release) | ✅ | ✅ (in a container) | ❌ not built yet: CI only |
-| Fixture/unit tests | ✅ 87 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ CI only |
+| Fixture/unit tests | ✅ 89 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ CI only |
 | Real scan, headless (`scan_report`) | ✅ | ✅ | ❌ |
 | Real scan in the GUI | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
 | 5,000-row smoke test | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
@@ -332,6 +353,7 @@ A successful build is not proof that a scan works, so this section lists exactly
   - disktree up to date at 0.11.0;
   - PdfCraft 0.16.1 → 0.23.2, an update no other source sees;
   - Kiri and Passenger, which agreed with the catalog.
+- **Built-in GitHub list**: 12 apps on this Mac are on the list; the 7 without a feed of their own or an App Store receipt were checked against GitHub (1.6 s for all seven, one request each). All seven agreed with the catalog or the installed package manager, so on this Mac the list confirmed answers rather than adding new ones (for example Zed 1.26.2 → 1.32.0, ArtCraft Launcher 0.12.0 → 0.20.9, Vorssaint 3.4.5 → 3.4.6). The details-panel text for list entries was only built, not looked at in the running app.
   - The suggestion scan found the right repository for every indie app that names one in its executable (2 s for all 70 apps on the Mac, binaries up to 500 MB). Clicking through the link dialog itself was checked only in an offscreen render, not with real clicks.
 
 **Ubuntu 24.04.5 LTS:**

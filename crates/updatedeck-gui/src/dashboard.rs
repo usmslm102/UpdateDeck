@@ -1148,12 +1148,25 @@ impl Dashboard {
     }
 
     /// "Link to GitHub" for apps UpdateDeck couldn't check; "linked to …"
-    /// with Change / Unlink for apps already linked.
+    /// with Change / Unlink for apps already linked; the repository for apps
+    /// checked through the built-in list, with a way to pick another.
     fn render_github_section(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let target = self.github_target()?;
         let row = self.selected.as_ref()?;
         let linked = self.settings.github_repos.get(&target.bundle_id).cloned();
-        if linked.is_none() && !matches!(row.status, RowStatus::CouldntCheck { .. }) {
+        // Checked through UpdateDeck's built-in list (not the person's link).
+        let built_in = if linked.is_none() && row.seen_by.iter().any(|(s, _)| *s == SourceId::GitHubReleases) {
+            let file = target
+                .path
+                .file_name()
+                .map(|f| f.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            updatedeck_sources::github::find_known(updatedeck_sources::github::known_apps(), &file, Some(&target.bundle_id))
+                .map(|k| k.repo.clone())
+        } else {
+            None
+        };
+        if linked.is_none() && built_in.is_none() && !matches!(row.status, RowStatus::CouldntCheck { .. }) {
             return None;
         }
         let muted = cx.theme().muted_foreground;
@@ -1188,6 +1201,22 @@ impl Dashboard {
                             ))),
                     )
             }
+            None if built_in.is_some() => v_flex()
+                .gap_1p5()
+                .child(title)
+                .child(div().text_sm().child(format!(
+                    "Checked against the newest release of github.com/{}, from UpdateDeck's list of popular apps.",
+                    built_in.unwrap_or_default()
+                )))
+                .child(
+                    h_flex().child(
+                        Button::new("gh-change")
+                            .small()
+                            .outline()
+                            .label("Use a different repository…")
+                            .on_click(open),
+                    ),
+                ),
             None => v_flex()
                 .gap_1p5()
                 .child(title)
@@ -1322,7 +1351,7 @@ impl Dashboard {
                 .child(row(
                     "set-feeds",
                     "App update feeds",
-                    "Reads the update feed an app declares itself (Sparkle appcasts, Electron update files on GitHub or the vendor's server), the same feed the app's own updater uses. Also checks the newest release of apps you link to a GitHub repository.",
+                    "Reads the update feed an app declares itself (Sparkle appcasts, Electron update files on GitHub or the vendor's server), the same feed the app's own updater uses. Also checks the newest GitHub release of apps you link to a repository, and of popular apps on UpdateDeck's built-in list that have no feed of their own.",
                     current.app_feeds,
                     |o, v| o.app_feeds = v,
                 ))

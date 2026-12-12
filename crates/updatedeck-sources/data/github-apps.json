@@ -1,0 +1,2408 @@
+{
+  "about": [
+    "Popular Mac apps that publish their releases on GitHub. UpdateDeck checks an installed app against its repository's newest release when the app's .app name AND one of its bundle ids match an entry, and the app declares no update feed of its own.",
+    "Entries with a source of homebrew:<cask> are refreshed by `cargo run -p updatedeck-sources --example gen_github_apps -- --write`. Anything else is kept as written: add an app by hand with a source that says how it was verified.",
+    "tag_prefix is only needed when the repository's release tags put something other than v before the version (repositories that publish several products)."
+  ],
+  "updated": "2026-12-12",
+  "apps": [
+    {
+      "name": "ActivityWatch",
+      "repo": "ActivityWatch/activitywatch",
+      "app": "ActivityWatch.app",
+      "bundle_ids": [
+        "net.activitywatch.activitywatch"
+      ],
+      "source": "homebrew:activitywatch"
+    },
+    {
+      "name": "Aerial",
+      "repo": "AerialScreensaver/Aerial",
+      "app": "Aerial.app",
+      "bundle_ids": [
+        "com.glouel.aerial-app"
+      ],
+      "source": "homebrew:aerial"
+    },
+    {
+      "name": "AgentsView",
+      "repo": "kenn-io/agentsview",
+      "app": "AgentsView.app",
+      "bundle_ids": [
+        ".agentsview",
+        "io.agentsview",
+        "io.agentsview.desktop"
+      ],
+      "source": "homebrew:agentsview"
+    },
+    {
+      "name": "AltTab",
+      "repo": "lwouis/alt-tab-macos",
+      "app": "AltTab.app",
+      "bundle_ids": [
+        "com.lwouis.alt-tab-macos"
+      ],
+      "source": "homebrew:alt-tab"
+    },
+    {
+      "name": "Amethyst",
+      "repo": "ianyh/Amethyst",
+      "app": "Amethyst.app",
+      "bundle_ids": [
+        "com.amethyst",
+        "com.amethyst.amethyst"
+      ],
+      "source": "homebrew:amethyst"
+    },
+    {
+      "name": "Anki",
+      "repo": "ankitects/anki",
+      "app": "Anki.app",
+      "bundle_ids": [
+        "net.ankiweb.anki"
+      ],
+      "source": "homebrew:anki"
+    },
+    {
+      "name": "Another Redis Desktop Manager",
+      "repo": "qishibo/AnotherRedisDesktopManager",
+      "app": "Another Redis Desktop Manager.app",
+      "bundle_ids": [
+        "me.qii404.another-redis-desktop-manager"
+      ],
+      "source": "homebrew:another-redis-desktop-manager"
+    },
+    {
+      "name": "Applite",
+      "repo": "milanvarady/Applite",
+      "app": "Applite.app",
+      "bundle_ids": [
+        "dev.aerolite",
+        "dev.aerolite.applite"
+      ],
+      "source": "homebrew:applite"
+    },
+    {
+      "name": "Arduino IDE",
+      "repo": "arduino/arduino-ide",
+      "app": "Arduino IDE.app",
+      "bundle_ids": [
+        ".arduino15",
+        ".arduinoide",
+        "cc.arduino.ide2"
+      ],
+      "source": "homebrew:arduino-ide"
+    },
+    {
+      "name": "ArtCraft Launcher",
+      "repo": "storytold/craft-launcher",
+      "app": "ArtCraft Launcher.app",
+      "bundle_ids": [
+        "ai.storyteller.artcraft-launcher"
+      ],
+      "source": "homebrew:artcraft-launcher"
+    },
+    {
+      "name": "Atoll",
+      "repo": "Ebullioscopic/Atoll",
+      "app": "Atoll.app",
+      "bundle_ids": [
+        "com.ebullioscopic.atoll"
+      ],
+      "source": "homebrew:atoll"
+    },
+    {
+      "name": "Audacity",
+      "repo": "audacity/audacity",
+      "app": "audacity 4.app",
+      "bundle_ids": [
+        "org.audacityteam.audacity4"
+      ],
+      "source": "homebrew:audacity"
+    },
+    {
+      "name": "Bambu Studio",
+      "repo": "bambulab/BambuStudio",
+      "app": "bambustudio.app",
+      "bundle_ids": [
+        "com.bambulab",
+        "com.bambulab.bambu-studio"
+      ],
+      "source": "homebrew:bambu-studio"
+    },
+    {
+      "name": "Battery",
+      "repo": "actuallymentor/battery",
+      "app": "Battery.app",
+      "bundle_ids": [
+        ".battery",
+        "co.palokaj",
+        "co.palokaj.battery",
+        "co.palokaj.battery.shipit",
+        "org.mentor.battery"
+      ],
+      "source": "homebrew:battery"
+    },
+    {
+      "name": "Beekeeper Studio",
+      "repo": "beekeeper-studio/beekeeper-studio",
+      "app": "Beekeeper Studio.app",
+      "bundle_ids": [
+        "io.beekeeperstudio",
+        "io.beekeeperstudio.desktop",
+        "io.beekeeperstudio.desktop.shipit"
+      ],
+      "source": "homebrew:beekeeper-studio"
+    },
+    {
+      "name": "BetterCapture",
+      "repo": "jsattler/BetterCapture",
+      "app": "BetterCapture.app",
+      "bundle_ids": [
+        "com.sattlerjoshua",
+        "com.sattlerjoshua.bettercapture"
+      ],
+      "source": "homebrew:bettercapture"
+    },
+    {
+      "name": "BetterCmdTab",
+      "repo": "rokartur/BetterCmdTab",
+      "app": "BetterCmdTab.app",
+      "bundle_ids": [
+        "pro.bettercmdtab",
+        "pro.bettercmdtab.bettercmdtab"
+      ],
+      "source": "homebrew:bettercmdtab"
+    },
+    {
+      "name": "BetterDisplay",
+      "repo": "waydabber/BetterDisplay",
+      "app": "BetterDisplay.app",
+      "bundle_ids": [
+        "pro.betterdisplay.betterdisplay"
+      ],
+      "source": "homebrew:betterdisplay"
+    },
+    {
+      "name": "BLEUnlock",
+      "repo": "ts1/BLEUnlock",
+      "app": "BLEUnlock.app",
+      "bundle_ids": [
+        "jp.sone",
+        "jp.sone.bleunlock"
+      ],
+      "source": "homebrew:bleunlock"
+    },
+    {
+      "name": "Bluesnooze",
+      "repo": "odlp/bluesnooze",
+      "app": "Bluesnooze.app",
+      "bundle_ids": [
+        "com.oliverpeate",
+        "com.oliverpeate.bluesnooze",
+        "com.oliverpeate.bluesnooze-launchatloginhelper"
+      ],
+      "source": "homebrew:bluesnooze"
+    },
+    {
+      "name": "Bruno",
+      "repo": "usebruno/bruno",
+      "app": "Bruno.app",
+      "bundle_ids": [
+        "com.usebruno.app"
+      ],
+      "source": "homebrew:bruno"
+    },
+    {
+      "name": "Buzz",
+      "repo": "chidiwilliams/buzz",
+      "app": "Buzz.app",
+      "bundle_ids": [
+        "com.chidiwilliams.buzz"
+      ],
+      "source": "homebrew:buzz"
+    },
+    {
+      "name": "Caffeine",
+      "repo": "IntelliScape/caffeine",
+      "app": "Caffeine.app",
+      "bundle_ids": [
+        "com.intelliscapesolutions.caffeine"
+      ],
+      "source": "homebrew:caffeine"
+    },
+    {
+      "name": "CameraController",
+      "repo": "Itaybre/CameraController",
+      "app": "CameraController.app",
+      "bundle_ids": [
+        "com.itaysoft",
+        "com.itaysoft.cameracontroller",
+        "com.itaysoft.cameracontroller.helper"
+      ],
+      "source": "homebrew:cameracontroller"
+    },
+    {
+      "name": "Cardinal Search",
+      "repo": "cardisoft/cardinal",
+      "app": "cardinal.app",
+      "bundle_ids": [
+        "com.cardinal",
+        "com.cardinal.one"
+      ],
+      "source": "homebrew:cardinal-search"
+    },
+    {
+      "name": "CaskHub",
+      "repo": "alielsokary/CaskHub",
+      "app": "CaskHub.app",
+      "bundle_ids": [
+        "com.mag.caskhub"
+      ],
+      "source": "homebrew:caskhub"
+    },
+    {
+      "name": "CC Switch",
+      "repo": "farion1231/cc-switch",
+      "app": "CC Switch.app",
+      "bundle_ids": [
+        ".cc-switch",
+        "com.ccswitch",
+        "com.ccswitch.desktop"
+      ],
+      "source": "homebrew:cc-switch"
+    },
+    {
+      "name": "Cherry Studio",
+      "repo": "CherryHQ/cherry-studio",
+      "app": "Cherry Studio.app",
+      "bundle_ids": [
+        "com.kangfenmao",
+        "com.kangfenmao.cherrystudio"
+      ],
+      "source": "homebrew:cherry-studio"
+    },
+    {
+      "name": "Clash Verge Rev",
+      "repo": "clash-verge-rev/clash-verge-rev",
+      "app": "clash verge.app",
+      "bundle_ids": [
+        "io.github.clash-verge-rev.clash-verge-rev"
+      ],
+      "source": "homebrew:clash-verge-rev"
+    },
+    {
+      "name": "Claude DevTools",
+      "repo": "matt1398/claude-devtools",
+      "app": "claude-devtools.app",
+      "bundle_ids": [
+        "com.claudecode",
+        "com.claudecode.context"
+      ],
+      "source": "homebrew:claude-devtools"
+    },
+    {
+      "name": "ClaudeBar",
+      "repo": "tddworks/ClaudeBar",
+      "app": "ClaudeBar.app",
+      "bundle_ids": [
+        ".claudebar",
+        "com.tddworks",
+        "com.tddworks.claudebar"
+      ],
+      "source": "homebrew:claudebar"
+    },
+    {
+      "name": "Clipy",
+      "repo": "Clipy/Clipy",
+      "app": "Clipy.app",
+      "bundle_ids": [
+        "com.clipy-app.clipy"
+      ],
+      "source": "homebrew:clipy"
+    },
+    {
+      "name": "cmux",
+      "repo": "manaflow-ai/cmux",
+      "app": "cmux.app",
+      "bundle_ids": [
+        "com.cmuxterm.app"
+      ],
+      "source": "homebrew:cmux"
+    },
+    {
+      "name": "CodexBar",
+      "repo": "steipete/CodexBar",
+      "app": "CodexBar.app",
+      "bundle_ids": [
+        "com.steipete.codexbar"
+      ],
+      "source": "homebrew:codexbar"
+    },
+    {
+      "name": "Compositor",
+      "repo": "robbietilton/Compositor",
+      "app": "Compositor.app",
+      "bundle_ids": [
+        "com.wonderassembly.compositor"
+      ],
+      "source": "homebrew:robbietilton-compositor"
+    },
+    {
+      "name": "CotEditor",
+      "repo": "coteditor/CotEditor",
+      "app": "CotEditor.app",
+      "bundle_ids": [
+        "com.coteditor.coteditor"
+      ],
+      "source": "homebrew:coteditor"
+    },
+    {
+      "name": "Crisp",
+      "repo": "didriksg/Crisp",
+      "app": "Crisp.app",
+      "bundle_ids": [
+        "com.crisp.app"
+      ],
+      "source": "homebrew:crisp"
+    },
+    {
+      "name": "Cryptomator",
+      "repo": "cryptomator/cryptomator",
+      "app": "Cryptomator.app",
+      "bundle_ids": [
+        "org.cryptomator"
+      ],
+      "source": "homebrew:cryptomator"
+    },
+    {
+      "name": "Crystalfetch",
+      "repo": "TuringSoftware/CrystalFetch",
+      "app": "Crystalfetch.app",
+      "bundle_ids": [
+        "llc.turing",
+        "llc.turing.crystalfetch"
+      ],
+      "source": "homebrew:crystalfetch"
+    },
+    {
+      "name": "DB Browser for SQLite",
+      "repo": "sqlitebrowser/sqlitebrowser",
+      "app": "DB Browser for SQLite.app",
+      "bundle_ids": [
+        "com.sqlitebrowser.sqlitebrowser",
+        "net.sourceforge.sqlitebrowser"
+      ],
+      "source": "homebrew:db-browser-for-sqlite"
+    },
+    {
+      "name": "DBX",
+      "repo": "t8y2/dbx",
+      "app": "DBX.app",
+      "bundle_ids": [
+        "com.dbx",
+        "com.dbx.app"
+      ],
+      "source": "homebrew:dbx"
+    },
+    {
+      "name": "DeskPad",
+      "repo": "Stengo/DeskPad",
+      "app": "DeskPad.app",
+      "bundle_ids": [
+        "com.stengo",
+        "com.stengo.deskpad"
+      ],
+      "source": "homebrew:deskpad"
+    },
+    {
+      "name": "DevPod",
+      "repo": "loft-sh/devpod",
+      "app": "DevPod.app",
+      "bundle_ids": [
+        ".devpod",
+        "sh.loft",
+        "sh.loft.devpod"
+      ],
+      "source": "homebrew:devpod"
+    },
+    {
+      "name": "DockDoor",
+      "repo": "ejbills/DockDoor",
+      "app": "DockDoor.app",
+      "bundle_ids": [
+        "com.ethanbills",
+        "com.ethanbills.dockdoor"
+      ],
+      "source": "homebrew:dockdoor"
+    },
+    {
+      "name": "Dot",
+      "repo": "prateekkeshari/dot-releases",
+      "app": "Dot.app",
+      "bundle_ids": [
+        "com.dot.app"
+      ],
+      "source": "homebrew:dot"
+    },
+    {
+      "name": "draw.io Desktop",
+      "repo": "jgraph/drawio-desktop",
+      "app": "draw.io.app",
+      "bundle_ids": [
+        "com.jgraph.drawio",
+        "com.jgraph.drawio.desktop",
+        "com.jgraph.drawio.desktop.helper",
+        "com.jgraph.drawio.desktop.previewextension",
+        "com.jgraph.drawio.desktop.shipit",
+        "draw.io",
+        "draw.io-updater"
+      ],
+      "source": "homebrew:drawio"
+    },
+    {
+      "name": "Easydict",
+      "repo": "tisfeng/Easydict",
+      "app": "Easydict.app",
+      "bundle_ids": [
+        "com.izual",
+        "com.izual.easydict"
+      ],
+      "source": "homebrew:easydict"
+    },
+    {
+      "name": "Elasticvue",
+      "repo": "cars10/elasticvue",
+      "app": "Elasticvue.app",
+      "bundle_ids": [
+        "com.elasticvue",
+        "com.elasticvue.app"
+      ],
+      "source": "homebrew:elasticvue"
+    },
+    {
+      "name": "Emdash",
+      "repo": "generalaction/emdash",
+      "app": "Emdash.app",
+      "bundle_ids": [
+        "com.emdash.stable"
+      ],
+      "source": "homebrew:emdash"
+    },
+    {
+      "name": "eqMac",
+      "repo": "bitgapp/eqMac",
+      "app": "eqMac.app",
+      "bundle_ids": [
+        "com.bitgapp",
+        "com.bitgapp.eqmac",
+        "com.bitgapp.eqmac.helper",
+        "eqmac.driver"
+      ],
+      "source": "homebrew:eqmac"
+    },
+    {
+      "name": "Espanso",
+      "repo": "espanso/espanso",
+      "app": "Espanso.app",
+      "bundle_ids": [
+        "com.federicoterzi.espanso"
+      ],
+      "source": "homebrew:espanso"
+    },
+    {
+      "name": "Etcher",
+      "repo": "balena-io/etcher",
+      "app": "Etcher.app",
+      "bundle_ids": [
+        "io.balena.etcher",
+        "io.balena.etcher.helper"
+      ],
+      "source": "homebrew:etcher"
+    },
+    {
+      "name": "ExcalidrawZ",
+      "repo": "chocoford/ExcalidrawZ",
+      "app": "ExcalidrawZ.app",
+      "bundle_ids": [
+        "com.chocoford.excalidraw"
+      ],
+      "source": "homebrew:excalidrawz"
+    },
+    {
+      "name": "Expo Orbit",
+      "repo": "expo/orbit",
+      "app": "Expo Orbit.app",
+      "bundle_ids": [
+        "dev.expo",
+        "dev.expo.orbit"
+      ],
+      "source": "homebrew:expo-orbit"
+    },
+    {
+      "name": "FineTune",
+      "repo": "ronitsingh10/FineTune",
+      "app": "FineTune.app",
+      "bundle_ids": [
+        "com.finetuneapp",
+        "com.finetuneapp.finetune"
+      ],
+      "source": "homebrew:finetune"
+    },
+    {
+      "name": "Finicky",
+      "repo": "johnste/finicky",
+      "app": "Finicky.app",
+      "bundle_ids": [
+        "se.johnste.finicky"
+      ],
+      "source": "homebrew:finicky"
+    },
+    {
+      "name": "FlashSpace",
+      "repo": "wojciech-kulik/FlashSpace",
+      "app": "FlashSpace.app",
+      "bundle_ids": [
+        "pl.wojciechkulik.flashspace"
+      ],
+      "source": "homebrew:flashspace"
+    },
+    {
+      "name": "FlowVision",
+      "repo": "netdcy/FlowVision",
+      "app": "FlowVision.app",
+      "bundle_ids": [
+        "netdcy.flowvision"
+      ],
+      "source": "homebrew:flowvision"
+    },
+    {
+      "name": "FluidVoice",
+      "repo": "altic-dev/FluidVoice",
+      "app": "FluidVoice.app",
+      "bundle_ids": [
+        "com.fluidapp.app"
+      ],
+      "source": "homebrew:fluidvoice"
+    },
+    {
+      "name": "Flycut",
+      "repo": "TermiT/Flycut",
+      "app": "Flycut.app",
+      "bundle_ids": [
+        "com.generalarcade.flycut"
+      ],
+      "source": "homebrew:flycut"
+    },
+    {
+      "name": "FreeCAD",
+      "repo": "FreeCAD/FreeCAD",
+      "app": "FreeCAD.app",
+      "bundle_ids": [
+        "com.freecad.freecad"
+      ],
+      "source": "homebrew:freecad"
+    },
+    {
+      "name": "Freelens",
+      "repo": "freelensapp/freelens",
+      "app": "Freelens.app",
+      "bundle_ids": [
+        "app.freelens.freelens"
+      ],
+      "source": "homebrew:freelens"
+    },
+    {
+      "name": "GitHub Copilot",
+      "repo": "github/app",
+      "app": "GitHub Copilot.app",
+      "bundle_ids": [
+        ".copilot",
+        ".github-copilot-cli",
+        "com.github",
+        "com.github.githubapp"
+      ],
+      "source": "homebrew:github-copilot-app"
+    },
+    {
+      "name": "Gitify",
+      "repo": "gitify-app/gitify",
+      "app": "Gitify.app",
+      "bundle_ids": [
+        "com.electron.gitify",
+        "com.electron.gitify.helper"
+      ],
+      "source": "homebrew:gitify"
+    },
+    {
+      "name": "Godot Engine",
+      "repo": "godotengine/godot",
+      "app": "godot.app",
+      "bundle_ids": [
+        "org.godotengine.godot"
+      ],
+      "source": "homebrew:godot"
+    },
+    {
+      "name": "Godot Engine",
+      "repo": "godotengine/godot",
+      "app": "godot_mono.app",
+      "bundle_ids": [
+        "org.godotengine.godot"
+      ],
+      "source": "homebrew:godot-mono"
+    },
+    {
+      "name": "Gqrx",
+      "repo": "gqrx-sdr/gqrx",
+      "app": "Gqrx.app",
+      "bundle_ids": [
+        "dk.gqrx.gqrx"
+      ],
+      "source": "homebrew:gqrx"
+    },
+    {
+      "name": "GridCraft",
+      "repo": "storytold/gridcraft",
+      "app": "GridCraft.app",
+      "bundle_ids": [
+        "ai.storyteller.gridcraft"
+      ],
+      "source": "homebrew:gridcraft"
+    },
+    {
+      "name": "Halloy",
+      "repo": "squidowl/halloy",
+      "app": "Halloy.app",
+      "bundle_ids": [
+        "org.squidowl.halloy"
+      ],
+      "source": "homebrew:halloy"
+    },
+    {
+      "name": "Hammerspoon",
+      "repo": "Hammerspoon/hammerspoon",
+      "app": "Hammerspoon.app",
+      "bundle_ids": [
+        "org.hammerspoon.hammerspoon"
+      ],
+      "source": "homebrew:hammerspoon"
+    },
+    {
+      "name": "Handy",
+      "repo": "cjpais/Handy",
+      "app": "Handy.app",
+      "bundle_ids": [
+        "com.pais",
+        "com.pais.handy"
+      ],
+      "source": "homebrew:handy"
+    },
+    {
+      "name": "Happ",
+      "repo": "Happ-proxy/happ-desktop",
+      "app": "Happ.app",
+      "bundle_ids": [
+        "com.happ",
+        "com.happ.happd"
+      ],
+      "source": "homebrew:happ"
+    },
+    {
+      "name": "Helium",
+      "repo": "imputnet/helium-macos",
+      "app": "Helium.app",
+      "bundle_ids": [
+        "net.imput",
+        "net.imput.helium"
+      ],
+      "source": "homebrew:helium-browser"
+    },
+    {
+      "name": "Heroic Games Launcher",
+      "repo": "Heroic-Games-Launcher/HeroicGamesLauncher",
+      "app": "heroic.app",
+      "bundle_ids": [
+        "com.electron.heroic",
+        "com.heroicgameslauncher.hgl"
+      ],
+      "source": "homebrew:heroic"
+    },
+    {
+      "name": "Hex",
+      "repo": "anomalyco/hex",
+      "app": "Hex.app",
+      "bundle_ids": [
+        "anomaly.hex"
+      ],
+      "source": "homebrew:anomaly-hex"
+    },
+    {
+      "name": "Hex Fiend",
+      "repo": "hexfiend/HexFiend",
+      "app": "Hex Fiend.app",
+      "bundle_ids": [
+        "com.ridiculousfish",
+        "com.ridiculousfish.hexfiend"
+      ],
+      "source": "homebrew:hex-fiend"
+    },
+    {
+      "name": "Hidden Bar",
+      "repo": "consolelabs/hidden",
+      "app": "Hidden Bar.app",
+      "bundle_ids": [
+        "com.dwarvesv.minimalbar"
+      ],
+      "source": "homebrew:hiddenbar"
+    },
+    {
+      "name": "Home Assistant",
+      "repo": "home-assistant/iOS",
+      "app": "Home Assistant.app",
+      "bundle_ids": [
+        "group.io.robbie",
+        "group.io.robbie.homeassistant",
+        "io.robbie",
+        "io.robbie.homeassistant"
+      ],
+      "source": "homebrew:home-assistant"
+    },
+    {
+      "name": "Homebrew",
+      "repo": "Homebrew/BrewUI",
+      "app": "Homebrew.app",
+      "bundle_ids": [
+        "sh.brew",
+        "sh.brew.app"
+      ],
+      "source": "homebrew:homebrew-app"
+    },
+    {
+      "name": "HOP",
+      "repo": "golbin/hop",
+      "app": "HOP.app",
+      "bundle_ids": [
+        "net.golbin",
+        "net.golbin.hop"
+      ],
+      "source": "homebrew:hop"
+    },
+    {
+      "name": "Hoppscotch",
+      "repo": "hoppscotch/releases",
+      "app": "Hoppscotch.app",
+      "bundle_ids": [
+        "io.hoppscotch.desktop"
+      ],
+      "source": "homebrew:hoppscotch"
+    },
+    {
+      "name": "Hot",
+      "repo": "macmade/Hot",
+      "app": "Hot.app",
+      "bundle_ids": [
+        "com.xs-labs",
+        "com.xs-labs.hot"
+      ],
+      "source": "homebrew:hot"
+    },
+    {
+      "name": "HTTP Toolkit",
+      "repo": "httptoolkit/httptoolkit-desktop",
+      "app": "HTTP Toolkit.app",
+      "bundle_ids": [
+        "tech.httptoolkit.desktop"
+      ],
+      "source": "homebrew:http-toolkit"
+    },
+    {
+      "name": "Ice",
+      "repo": "jordanbaird/ice-releases",
+      "app": "Ice.app",
+      "bundle_ids": [
+        "com.jordanbaird.ice"
+      ],
+      "source": "homebrew:jordanbaird-ice"
+    },
+    {
+      "name": "IPTVnator",
+      "repo": "4gray/iptvnator",
+      "app": "IPTVnator.app",
+      "bundle_ids": [
+        ".iptvnator",
+        "com.electron.iptvnator",
+        "com.fourgray.iptvnator"
+      ],
+      "source": "homebrew:iptvnator"
+    },
+    {
+      "name": "Jan",
+      "repo": "janhq/jan",
+      "app": "Jan.app",
+      "bundle_ids": [
+        "jan.ai.app"
+      ],
+      "source": "homebrew:jan"
+    },
+    {
+      "name": "Joplin",
+      "repo": "laurent22/joplin",
+      "app": "Joplin.app",
+      "bundle_ids": [
+        "net.cozic.joplin-desktop",
+        "net.cozic.joplin-desktop.helper"
+      ],
+      "source": "homebrew:joplin"
+    },
+    {
+      "name": "Kap",
+      "repo": "wulkano/kap",
+      "app": "Kap.app",
+      "bundle_ids": [
+        "com.wulkano",
+        "com.wulkano.kap",
+        "com.wulkano.kap.helper",
+        "com.wulkano.kap.shipit"
+      ],
+      "source": "homebrew:kap"
+    },
+    {
+      "name": "KeePassXC",
+      "repo": "keepassxreboot/keepassxc",
+      "app": "KeePassXC.app",
+      "bundle_ids": [
+        "org.keepassxc.keepassxc"
+      ],
+      "source": "homebrew:keepassxc"
+    },
+    {
+      "name": "KeepingYouAwake",
+      "repo": "newmarcel/KeepingYouAwake",
+      "app": "KeepingYouAwake.app",
+      "bundle_ids": [
+        "info.marcel-dierkes.keepingyouawake"
+      ],
+      "source": "homebrew:keepingyouawake"
+    },
+    {
+      "name": "Keka",
+      "repo": "aonez/Keka",
+      "app": "Keka.app",
+      "bundle_ids": [
+        "com.aone",
+        "com.aone.keka",
+        "com.aone.keka.kekafinderintegration"
+      ],
+      "source": "homebrew:keka"
+    },
+    {
+      "name": "KeyCastr",
+      "repo": "keycastr/keycastr",
+      "app": "KeyCastr.app",
+      "bundle_ids": [
+        "io.github",
+        "io.github.keycastr"
+      ],
+      "source": "homebrew:keycastr"
+    },
+    {
+      "name": "KeyClu",
+      "repo": "Anze/KeyCluCask",
+      "app": "KeyClu.app",
+      "bundle_ids": [
+        "com.0804team.keyclu"
+      ],
+      "source": "homebrew:keyclu"
+    },
+    {
+      "name": "KeyStore Explorer",
+      "repo": "kaikramer/keystore-explorer",
+      "app": "KeyStore Explorer.app",
+      "bundle_ids": [
+        "org.kse.keystore-explorer"
+      ],
+      "source": "homebrew:keystore-explorer"
+    },
+    {
+      "name": "kitty",
+      "repo": "kovidgoyal/kitty",
+      "app": "kitty.app",
+      "bundle_ids": [
+        "net.kovidgoyal.kitty"
+      ],
+      "source": "homebrew:kitty"
+    },
+    {
+      "name": "KnockKnock",
+      "repo": "objective-see/KnockKnock",
+      "app": "KnockKnock.app",
+      "bundle_ids": [
+        "com.objective-see",
+        "com.objective-see.knockknock"
+      ],
+      "source": "homebrew:knockknock"
+    },
+    {
+      "name": "KopiaUI",
+      "repo": "kopia/kopia",
+      "app": "KopiaUI.app",
+      "bundle_ids": [
+        "io.kopia.ui"
+      ],
+      "source": "homebrew:kopiaui"
+    },
+    {
+      "name": "LidAngleSensor",
+      "repo": "samhenrigold/LidAngleSensor",
+      "app": "LidAngleSensor.app",
+      "bundle_ids": [
+        "gold.samhenri.lidanglesensor"
+      ],
+      "source": "homebrew:lidanglesensor"
+    },
+    {
+      "name": "LightCraft",
+      "repo": "storytold/lightcraft",
+      "app": "LightCraft.app",
+      "bundle_ids": [
+        "ai.storyteller.lightcraft"
+      ],
+      "source": "homebrew:lightcraft"
+    },
+    {
+      "name": "Llama",
+      "repo": "ggml-org/Llama-macOS",
+      "app": "Llama.app",
+      "bundle_ids": [
+        "app.llama.llama"
+      ],
+      "source": "homebrew:llama-app"
+    },
+    {
+      "name": "LocalSend",
+      "repo": "localsend/localsend",
+      "app": "LocalSend.app",
+      "bundle_ids": [
+        "--appidentifierprefix-localsend.shared_group",
+        "org.localsend",
+        "org.localsend.localsendapp",
+        "org.localsend.localsendapp.shareextension"
+      ],
+      "source": "homebrew:localsend"
+    },
+    {
+      "name": "Logseq",
+      "repo": "logseq/logseq",
+      "app": "Logseq.app",
+      "bundle_ids": [
+        ".logseq",
+        "com.electron.logseq",
+        "com.logseq.logseq"
+      ],
+      "source": "homebrew:logseq"
+    },
+    {
+      "name": "Loop",
+      "repo": "MrKai77/Loop",
+      "app": "Loop.app",
+      "bundle_ids": [
+        "com.mrkai77.loop"
+      ],
+      "source": "homebrew:loop"
+    },
+    {
+      "name": "LosslessCut",
+      "repo": "mifi/lossless-cut",
+      "app": "LosslessCut.app",
+      "bundle_ids": [
+        "no.mifi.losslesscut-mac"
+      ],
+      "source": "homebrew:losslesscut"
+    },
+    {
+      "name": "LuLu",
+      "repo": "objective-see/LuLu",
+      "app": "LuLu.app",
+      "bundle_ids": [
+        "com.objective-see",
+        "com.objective-see.lulu",
+        "com.objective-see.lulu.helper"
+      ],
+      "source": "homebrew:lulu"
+    },
+    {
+      "name": "Mac Mouse Fix",
+      "repo": "noah-nuebling/mac-mouse-fix",
+      "app": "Mac Mouse Fix.app",
+      "bundle_ids": [
+        "com.nuebling",
+        "com.nuebling.mac-mouse-fix",
+        "com.nuebling.mac-mouse-fix.helper"
+      ],
+      "source": "homebrew:mac-mouse-fix"
+    },
+    {
+      "name": "Mac Sai",
+      "repo": "iliyami/MacSai",
+      "app": "Mac Sai.app",
+      "bundle_ids": [
+        "com.macclean.app"
+      ],
+      "source": "homebrew:mac-sai"
+    },
+    {
+      "name": "Maccy",
+      "repo": "p0deje/Maccy",
+      "app": "Maccy.app",
+      "bundle_ids": [
+        "org.p0deje.maccy"
+      ],
+      "source": "homebrew:maccy"
+    },
+    {
+      "name": "MacDown 3000",
+      "repo": "schuyler/macdown3000",
+      "app": "MacDown 3000.app",
+      "bundle_ids": [
+        "app.macdown",
+        "app.macdown.macdown3000"
+      ],
+      "source": "homebrew:macdown-3000"
+    },
+    {
+      "name": "Macs Fan Control",
+      "repo": "crystalidea/macs-fan-control",
+      "app": "Macs Fan Control.app",
+      "bundle_ids": [
+        "com.crystalidea.macsfancontrol"
+      ],
+      "source": "homebrew:macs-fan-control"
+    },
+    {
+      "name": "macshot",
+      "repo": "sw33tLie/macshot",
+      "app": "macshot.app",
+      "bundle_ids": [
+        "com.sw33tlie.macshot.macshot"
+      ],
+      "source": "homebrew:macshot"
+    },
+    {
+      "name": "macUSB",
+      "repo": "Kruszoneq/macUSB",
+      "app": "macUSB.app",
+      "bundle_ids": [
+        "com.kruszoneq.macusb"
+      ],
+      "source": "homebrew:macusb"
+    },
+    {
+      "name": "MacVim",
+      "repo": "macvim-dev/macvim",
+      "app": "MacVim.app",
+      "bundle_ids": [
+        "org.vim",
+        "org.vim.macvim",
+        "org.vim.macvim.lssharedfilelist"
+      ],
+      "source": "homebrew:macvim-app"
+    },
+    {
+      "name": "magpie",
+      "repo": "yetone/magpie-releases",
+      "app": "magpie.app",
+      "bundle_ids": [
+        "com.yetone",
+        "com.yetone.magpie",
+        "com.yetone.magpie.serve"
+      ],
+      "source": "homebrew:magpie"
+    },
+    {
+      "name": "Markdown Preview",
+      "repo": "pluk-inc/markdown-preview",
+      "app": "Markdown Preview.app",
+      "bundle_ids": [
+        "doc.md-preview",
+        "sh.pluk.md-preview"
+      ],
+      "source": "homebrew:markdown-preview"
+    },
+    {
+      "name": "MarkEdit",
+      "repo": "MarkEdit-app/MarkEdit",
+      "app": "MarkEdit.app",
+      "bundle_ids": [
+        "app.cyan",
+        "app.cyan.markedit",
+        "group.app.cyan",
+        "group.app.cyan.markedit"
+      ],
+      "source": "homebrew:markedit"
+    },
+    {
+      "name": "MeetingBar",
+      "repo": "leits/MeetingBar",
+      "app": "MeetingBar.app",
+      "bundle_ids": [
+        "leits.meetingbar"
+      ],
+      "source": "homebrew:meetingbar"
+    },
+    {
+      "name": "MeshLab",
+      "repo": "cnr-isti-vclab/meshlab",
+      "app": "meshlab2025.07.app",
+      "bundle_ids": [
+        "com.vcg.meshlab"
+      ],
+      "source": "homebrew:meshlab"
+    },
+    {
+      "name": "mGBA",
+      "repo": "mgba-emu/mgba",
+      "app": "mGBA.app",
+      "bundle_ids": [
+        "com.endrift.mgba-qt"
+      ],
+      "source": "homebrew:mgba-app"
+    },
+    {
+      "name": "MiaoYan",
+      "repo": "tw93/MiaoYan",
+      "app": "MiaoYan.app",
+      "bundle_ids": [
+        "com.tw93",
+        "com.tw93.miaoyan"
+      ],
+      "source": "homebrew:miaoyan"
+    },
+    {
+      "name": "Microsoft Azure Storage Explorer",
+      "repo": "microsoft/AzureStorageExplorer",
+      "app": "Microsoft Azure Storage Explorer.app",
+      "bundle_ids": [
+        "com.microsoft.storageexplorer"
+      ],
+      "source": "homebrew:microsoft-azure-storage-explorer"
+    },
+    {
+      "name": "MiddleClick",
+      "repo": "artginzburg/MiddleClick",
+      "app": "MiddleClick.app",
+      "bundle_ids": [
+        "art.ginzburg.middleclick"
+      ],
+      "source": "homebrew:middleclick"
+    },
+    {
+      "name": "Mockoon",
+      "repo": "mockoon/mockoon",
+      "app": "Mockoon.app",
+      "bundle_ids": [
+        "com.mockoon.app"
+      ],
+      "source": "homebrew:mockoon"
+    },
+    {
+      "name": "MonitorControl",
+      "repo": "MonitorControl/MonitorControl",
+      "app": "MonitorControl.app",
+      "bundle_ids": [
+        "me.guillaumeb",
+        "me.guillaumeb.monitorcontrol",
+        "me.guillaumeb.monitorcontrolhelper"
+      ],
+      "source": "homebrew:monitorcontrol"
+    },
+    {
+      "name": "Moonlight",
+      "repo": "moonlight-stream/moonlight-qt",
+      "app": "Moonlight.app",
+      "bundle_ids": [
+        "com.moonlight-stream.moonlight"
+      ],
+      "source": "homebrew:moonlight"
+    },
+    {
+      "name": "Mos",
+      "repo": "Caldis/Mos",
+      "app": "Mos.app",
+      "bundle_ids": [
+        "com.caldis.mos"
+      ],
+      "source": "homebrew:mos"
+    },
+    {
+      "name": "Motrix",
+      "repo": "agalwood/Motrix",
+      "app": "Motrix.app",
+      "bundle_ids": [
+        "app.motrix",
+        "app.motrix.native"
+      ],
+      "source": "homebrew:motrix"
+    },
+    {
+      "name": "MQTTX",
+      "repo": "emqx/MQTTX",
+      "app": "MQTTX.app",
+      "bundle_ids": [
+        "com.electron.mqttx"
+      ],
+      "source": "homebrew:mqttx"
+    },
+    {
+      "name": "Multipass",
+      "repo": "canonical/multipass",
+      "app": "Multipass.app",
+      "bundle_ids": [
+        "com.canonical",
+        "com.canonical.multipass",
+        "com.canonical.multipass.gui.autostart",
+        "com.canonical.multipassd",
+        "com.canonical.multipassgui",
+        "multipass.app"
+      ],
+      "source": "homebrew:multipass"
+    },
+    {
+      "name": "NeoHtop",
+      "repo": "Abdenasser/neohtop",
+      "app": "NeoHtop.app",
+      "bundle_ids": [
+        "com.neohtop",
+        "com.neohtop.dev"
+      ],
+      "source": "homebrew:neohtop"
+    },
+    {
+      "name": "Neovide",
+      "repo": "neovide/neovide",
+      "app": "Neovide.app",
+      "bundle_ids": [
+        "com.neovide.neovide"
+      ],
+      "source": "homebrew:neovide-app"
+    },
+    {
+      "name": "Netron",
+      "repo": "lutzroeder/netron",
+      "app": "Netron.app",
+      "bundle_ids": [
+        "com.lutzroeder.netron"
+      ],
+      "source": "homebrew:netron"
+    },
+    {
+      "name": "Nextcloud",
+      "repo": "nextcloud-releases/desktop",
+      "app": "Nextcloud.app",
+      "bundle_ids": [
+        "com.nextcloud.desktopclient"
+      ],
+      "source": "homebrew:nextcloud"
+    },
+    {
+      "name": "Notepad.exe",
+      "repo": "notepadhq/notepadexe-public",
+      "app": "Notepad.exe.app",
+      "bundle_ids": [
+        "best.swift",
+        "best.swift.notepad",
+        "notepad.exe"
+      ],
+      "source": "homebrew:notepadexe"
+    },
+    {
+      "name": "noTunes",
+      "repo": "tombonez/noTunes",
+      "app": "noTunes.app",
+      "bundle_ids": [
+        "digital.twisted.notunes"
+      ],
+      "source": "homebrew:notunes"
+    },
+    {
+      "name": "Obsidian",
+      "repo": "obsidianmd/obsidian-releases",
+      "app": "Obsidian.app",
+      "bundle_ids": [
+        "md.obsidian"
+      ],
+      "source": "homebrew:obsidian"
+    },
+    {
+      "name": "Ollama",
+      "repo": "ollama/ollama",
+      "app": "Ollama.app",
+      "bundle_ids": [
+        "com.electron.ollama"
+      ],
+      "source": "homebrew:ollama-app"
+    },
+    {
+      "name": "OmniWM",
+      "repo": "OmniNull/OmniWM",
+      "app": "OmniWM.app",
+      "bundle_ids": [
+        "com.barut.omniwm"
+      ],
+      "source": "homebrew:omniwm"
+    },
+    {
+      "name": "ONLYOFFICE",
+      "repo": "ONLYOFFICE/DesktopEditors",
+      "app": "ONLYOFFICE.app",
+      "bundle_ids": [
+        "asc.onlyoffice",
+        "asc.onlyoffice.editors-helper-renderer",
+        "asc.onlyoffice.onlyoffice"
+      ],
+      "source": "homebrew:onlyoffice"
+    },
+    {
+      "name": "OnlySwitch",
+      "repo": "jacklandrin/OnlySwitch",
+      "app": "only switch.app",
+      "bundle_ids": [
+        "jacklandrin.onlyswitch"
+      ],
+      "source": "homebrew:only-switch"
+    },
+    {
+      "name": "Open Design",
+      "repo": "nexu-io/open-design",
+      "app": "Open Design.app",
+      "bundle_ids": [
+        "io.open-design.desktop"
+      ],
+      "source": "homebrew:open-design"
+    },
+    {
+      "name": "Open WebUI",
+      "repo": "open-webui/desktop",
+      "app": "Open WebUI.app",
+      "bundle_ids": [
+        "com.openwebui.desktop"
+      ],
+      "source": "homebrew:open-webui"
+    },
+    {
+      "name": "OpenChamber",
+      "repo": "openchamber/openchamber",
+      "app": "OpenChamber.app",
+      "bundle_ids": [
+        "ai.opencode",
+        "ai.opencode.openchamber",
+        "dev.openchamber",
+        "dev.openchamber.desktop"
+      ],
+      "source": "homebrew:openchamber"
+    },
+    {
+      "name": "OpenClaw",
+      "repo": "openclaw/openclaw",
+      "app": "OpenClaw.app",
+      "bundle_ids": [
+        ".openclaw",
+        "ai.openclaw",
+        "ai.openclaw.mac",
+        "ai.openclaw.shared",
+        "bot.molt",
+        "bot.molt.mac",
+        "bot.molt.shared"
+      ],
+      "source": "homebrew:openclaw"
+    },
+    {
+      "name": "OpenDisplay",
+      "repo": "peetzweg/opendisplay",
+      "app": "OpenDisplay.app",
+      "bundle_ids": [
+        "com.peetzweg.opensidecar.mac"
+      ],
+      "source": "homebrew:opendisplay"
+    },
+    {
+      "name": "OpenInTerminal",
+      "repo": "Ji4n1ng/OpenInTerminal",
+      "app": "OpenInTerminal.app",
+      "bundle_ids": [
+        "group.wang.jianing.app",
+        "group.wang.jianing.app.openinterminal",
+        "wang.jianing.app",
+        "wang.jianing.app.openinterminal",
+        "wang.jianing.app.openinterminal.openinterminalfinderextension",
+        "wang.jianing.app.openinterminalhelper"
+      ],
+      "source": "homebrew:openinterminal"
+    },
+    {
+      "name": "OpenInTerminal-Lite",
+      "repo": "Ji4n1ng/OpenInTerminal",
+      "app": "OpenInTerminal-Lite.app",
+      "bundle_ids": [
+        "wang.jianing.app.openinterminal-lite"
+      ],
+      "source": "homebrew:openinterminal-lite"
+    },
+    {
+      "name": "OpenMTP",
+      "repo": "ganeshrvel/openmtp",
+      "app": "OpenMTP.app",
+      "bundle_ids": [
+        ".io",
+        ".io.ganeshrvel",
+        "io.ganeshrvel",
+        "io.ganeshrvel.openmtp"
+      ],
+      "source": "homebrew:openmtp"
+    },
+    {
+      "name": "OpenPencil",
+      "repo": "open-pencil/open-pencil",
+      "app": "OpenPencil.app",
+      "bundle_ids": [
+        "net.dannote",
+        "net.dannote.open-pencil"
+      ],
+      "source": "homebrew:openpencil"
+    },
+    {
+      "name": "OpenSuperWhisper",
+      "repo": "starmel/OpenSuperWhisper",
+      "app": "OpenSuperWhisper.app",
+      "bundle_ids": [
+        "ru.starmel",
+        "ru.starmel.opensuperwhisper"
+      ],
+      "source": "homebrew:opensuperwhisper"
+    },
+    {
+      "name": "OpenUsage",
+      "repo": "robinebers/openusage",
+      "app": "OpenUsage.app",
+      "bundle_ids": [
+        "com.robinebers.openusage"
+      ],
+      "source": "homebrew:openusage"
+    },
+    {
+      "name": "OpenWhispr",
+      "repo": "OpenWhispr/openwhispr",
+      "app": "OpenWhispr.app",
+      "bundle_ids": [
+        ".openwhispr",
+        "com.gizmolabs",
+        "com.gizmolabs.openwhispr",
+        "com.gizmolabs.openwhispr.shipit",
+        "open-whispr.desktop",
+        "open-whispr.png"
+      ],
+      "source": "homebrew:openwhispr"
+    },
+    {
+      "name": "Orca Slicer",
+      "repo": "OrcaSlicer/OrcaSlicer",
+      "app": "orcaslicer.app",
+      "bundle_ids": [
+        "com.orcaslicer.orcaslicer",
+        "com.softfever3d",
+        "com.softfever3d.orca-slicer",
+        "com.softfever3d.orcaslicer"
+      ],
+      "source": "homebrew:orcaslicer"
+    },
+    {
+      "name": "Orchard",
+      "repo": "andrew-waters/orchard",
+      "app": "Orchard.app",
+      "bundle_ids": [
+        "container-compose.orchard"
+      ],
+      "source": "homebrew:orchard"
+    },
+    {
+      "name": "Osaurus",
+      "repo": "osaurus-ai/osaurus",
+      "app": "Osaurus.app",
+      "bundle_ids": [
+        "com.dinoki.osaurus"
+      ],
+      "source": "homebrew:osaurus"
+    },
+    {
+      "name": "OverSight",
+      "repo": "objective-see/OverSight",
+      "app": "OverSight.app",
+      "bundle_ids": [
+        "com.objective-see.oversight"
+      ],
+      "source": "homebrew:oversight"
+    },
+    {
+      "name": "Paradev",
+      "repo": "ParadevAI/Paradev",
+      "app": "Paradev.app",
+      "bundle_ids": [
+        "com.superset.desktop"
+      ],
+      "tag_prefix": "desktop-v",
+      "source": "homebrew:paradev"
+    },
+    {
+      "name": "Paseo",
+      "repo": "getpaseo/paseo",
+      "app": "Paseo.app",
+      "bundle_ids": [
+        "sh.paseo.desktop"
+      ],
+      "source": "homebrew:paseo"
+    },
+    {
+      "name": "PCSX2",
+      "repo": "PCSX2/pcsx2",
+      "app": "PCSX2.app",
+      "bundle_ids": [
+        "net.pcsx2.pcsx2"
+      ],
+      "source": "homebrew:pcsx2"
+    },
+    {
+      "name": "Pearcleaner",
+      "repo": "alienator88/Pearcleaner",
+      "app": "Pearcleaner.app",
+      "bundle_ids": [
+        "com.alienator88.pearcleaner"
+      ],
+      "source": "homebrew:pearcleaner"
+    },
+    {
+      "name": "Peel",
+      "repo": "TuguiDragos/Peel",
+      "app": "Peel.app",
+      "bundle_ids": [
+        "com.tuguidragos.peel"
+      ],
+      "source": "homebrew:peel"
+    },
+    {
+      "name": "PhotoCraft",
+      "repo": "storytold/photocraft",
+      "app": "PhotoCraft.app",
+      "bundle_ids": [
+        "ai.storyteller.photocraft"
+      ],
+      "source": "homebrew:photocraft"
+    },
+    {
+      "name": "Pika",
+      "repo": "superhighfives/pika",
+      "app": "Pika.app",
+      "bundle_ids": [
+        "com.superhighfives.pika"
+      ],
+      "source": "homebrew:pika"
+    },
+    {
+      "name": "Pinta",
+      "repo": "PintaProject/Pinta",
+      "app": "Pinta.app",
+      "bundle_ids": [
+        "com.ximian.pinta"
+      ],
+      "source": "homebrew:pinta"
+    },
+    {
+      "name": "PlayCover",
+      "repo": "PlayCover/PlayCover",
+      "app": "PlayCover.app",
+      "bundle_ids": [
+        "io.playcover",
+        "io.playcover.playcover",
+        "playtools.framework"
+      ],
+      "source": "homebrew:playcover-community"
+    },
+    {
+      "name": "Porting Kit",
+      "repo": "vitor251093/porting-kit-releases",
+      "app": "Porting Kit.app",
+      "bundle_ids": [
+        "com.paulthetall.portingkit"
+      ],
+      "source": "homebrew:porting-kit"
+    },
+    {
+      "name": "Postgres",
+      "repo": "PostgresApp/PostgresApp",
+      "app": "Postgres.app",
+      "bundle_ids": [
+        "com.postgresapp.postgres2"
+      ],
+      "source": "homebrew:postgres-app"
+    },
+    {
+      "name": "Prism Launcher",
+      "repo": "PrismLauncher/PrismLauncher",
+      "app": "Prism Launcher.app",
+      "bundle_ids": [
+        "org.prismlauncher.prismlauncher"
+      ],
+      "source": "homebrew:prismlauncher"
+    },
+    {
+      "name": "Proton Mail Bridge",
+      "repo": "ProtonMail/proton-bridge",
+      "app": "Proton Mail Bridge.app",
+      "bundle_ids": [
+        "com.protonmail.bridge"
+      ],
+      "source": "homebrew:proton-mail-bridge"
+    },
+    {
+      "name": "Proxy Audio Device",
+      "repo": "briankendall/proxy-audio-device",
+      "app": "proxy audio device settings.app",
+      "bundle_ids": [
+        "net.briankendall.proxy-audio-device-settings"
+      ],
+      "source": "homebrew:proxy-audio-device"
+    },
+    {
+      "name": "PrusaSlicer",
+      "repo": "prusa3d/PrusaSlicer",
+      "app": "PrusaSlicer.app",
+      "bundle_ids": [
+        "com.prusa3d",
+        "com.prusa3d.slic3r"
+      ],
+      "source": "homebrew:prusaslicer"
+    },
+    {
+      "name": "PureMac",
+      "repo": "momenbasel/PureMac",
+      "app": "PureMac.app",
+      "bundle_ids": [
+        "com.puremac",
+        "com.puremac.app",
+        "com.puremac.scheduler"
+      ],
+      "source": "homebrew:puremac"
+    },
+    {
+      "name": "Purge",
+      "repo": "jithin-sabu/purge-app",
+      "app": "Purge.app",
+      "bundle_ids": [
+        "io.getpurge.app"
+      ],
+      "source": "homebrew:purge"
+    },
+    {
+      "name": "QMK Toolbox",
+      "repo": "qmk/qmk_toolbox",
+      "app": "QMK Toolbox.app",
+      "bundle_ids": [
+        "fm.qmk.toolbox"
+      ],
+      "source": "homebrew:qmk-toolbox"
+    },
+    {
+      "name": "Radix",
+      "repo": "colinvkim/Radix",
+      "app": "Radix.app",
+      "bundle_ids": [
+        "com.colinkim",
+        "com.colinkim.radix"
+      ],
+      "source": "homebrew:radix"
+    },
+    {
+      "name": "Raindrop.io",
+      "repo": "raindropio/desktop",
+      "app": "Raindrop.io.app",
+      "bundle_ids": [
+        "io.raindrop",
+        "io.raindrop.mac",
+        "io.raindrop.mac.helper",
+        "io.raindrop.macapp",
+        "raindrop.io",
+        "raindrop.io.safariextension",
+        "raindrop.io.safariextz"
+      ],
+      "source": "homebrew:raindropio"
+    },
+    {
+      "name": "Rancher Desktop",
+      "repo": "rancher-sandbox/rancher-desktop",
+      "app": "Rancher Desktop.app",
+      "bundle_ids": [
+        "io.rancherdesktop.app"
+      ],
+      "source": "homebrew:rancher"
+    },
+    {
+      "name": "Raspberry Pi Imager",
+      "repo": "raspberrypi/rpi-imager",
+      "app": "Raspberry Pi Imager.app",
+      "bundle_ids": [
+        "com.raspberrypi.imagingutility"
+      ],
+      "source": "homebrew:raspberry-pi-imager"
+    },
+    {
+      "name": "React Native Debugger",
+      "repo": "jhen0409/react-native-debugger",
+      "app": "React Native Debugger.app",
+      "bundle_ids": [
+        "com.electron.react-native-debugger"
+      ],
+      "source": "homebrew:react-native-debugger"
+    },
+    {
+      "name": "Readest",
+      "repo": "readest/readest",
+      "app": "Readest.app",
+      "bundle_ids": [
+        "com.bilingify",
+        "com.bilingify.readest"
+      ],
+      "source": "homebrew:readest"
+    },
+    {
+      "name": "Readwise Reader",
+      "repo": "readwiseio/reader-desktop-releases",
+      "app": "reader.app",
+      "bundle_ids": [
+        "io.readwise.read"
+      ],
+      "tag_prefix": "reader-desktop-v",
+      "source": "homebrew:reader"
+    },
+    {
+      "name": "Rectangle",
+      "repo": "rxhanson/Rectangle",
+      "app": "Rectangle.app",
+      "bundle_ids": [
+        "com.knollsoft.rectangle"
+      ],
+      "source": "homebrew:rectangle"
+    },
+    {
+      "name": "Reminders MenuBar",
+      "repo": "DamascenoRafael/reminders-menubar",
+      "app": "Reminders MenuBar.app",
+      "bundle_ids": [
+        "br.com.damascenorafael.reminders-menubar"
+      ],
+      "source": "homebrew:reminders-menubar"
+    },
+    {
+      "name": "Reqable",
+      "repo": "reqable/reqable-app",
+      "app": "Reqable.app",
+      "bundle_ids": [
+        "com.reqable",
+        "com.reqable.macosx"
+      ],
+      "source": "homebrew:reqable"
+    },
+    {
+      "name": "Rio",
+      "repo": "raphamorim/rio",
+      "app": "Rio.app",
+      "bundle_ids": [
+        "com.raphaelamorim.rio"
+      ],
+      "source": "homebrew:rio"
+    },
+    {
+      "name": "RsyncUI",
+      "repo": "rsyncOSX/RsyncUI",
+      "app": "RsyncUI.app",
+      "bundle_ids": [
+        "no.blogspot",
+        "no.blogspot.rsyncui",
+        "no.blogspot.rsyncui.widgetestimate"
+      ],
+      "source": "homebrew:rsyncui"
+    },
+    {
+      "name": "RustDesk",
+      "repo": "rustdesk/rustdesk",
+      "app": "RustDesk.app",
+      "bundle_ids": [
+        "com.carriez.rustdesk"
+      ],
+      "source": "homebrew:rustdesk"
+    },
+    {
+      "name": "Sage",
+      "repo": "3-manifolds/Sage_macOS",
+      "app": "sagemath-10-9.app",
+      "bundle_ids": [
+        "com.tcltk.tcllibrary",
+        "com.tcltk.tklibrary",
+        "org.computop.sage",
+        "org.computop.sagemath"
+      ],
+      "source": "homebrew:sage"
+    },
+    {
+      "name": "SaneSideButtons",
+      "repo": "thealpa/SaneSideButtons",
+      "app": "SaneSideButtons.app",
+      "bundle_ids": [
+        "com.janhuelsmann",
+        "com.janhuelsmann.sanesidebuttons"
+      ],
+      "source": "homebrew:sanesidebuttons"
+    },
+    {
+      "name": "sbarex QLMarkdown",
+      "repo": "sbarex/QLMarkdown",
+      "app": "qlmarkdown.app",
+      "bundle_ids": [
+        "org.sbarex.qlmarkdown"
+      ],
+      "source": "homebrew:qlmarkdown"
+    },
+    {
+      "name": "Secretive",
+      "repo": "maxgoedjen/secretive",
+      "app": "Secretive.app",
+      "bundle_ids": [
+        "com.maxgoedjen.secretive.host"
+      ],
+      "source": "homebrew:secretive"
+    },
+    {
+      "name": "Sequel Ace",
+      "repo": "Sequel-Ace/Sequel-Ace",
+      "app": "Sequel Ace.app",
+      "bundle_ids": [
+        "com.sequel-ace.sequel-ace"
+      ],
+      "tag_prefix": "production/",
+      "source": "homebrew:sequel-ace"
+    },
+    {
+      "name": "Shotcut",
+      "repo": "mltframework/shotcut",
+      "app": "Shotcut.app",
+      "bundle_ids": [
+        "com.meltytech.shotcut"
+      ],
+      "source": "homebrew:shotcut"
+    },
+    {
+      "name": "Snapzy",
+      "repo": "duongductrong/Snapzy",
+      "app": "Snapzy.app",
+      "bundle_ids": [
+        "com.trongduong",
+        "com.trongduong.snapzy"
+      ],
+      "source": "homebrew:snapzy"
+    },
+    {
+      "name": "Sol",
+      "repo": "ospfranco/sol",
+      "app": "Sol.app",
+      "bundle_ids": [
+        "com.ospfranco.sol"
+      ],
+      "source": "homebrew:sol"
+    },
+    {
+      "name": "SolidCraft",
+      "repo": "tangency-labs/solidcraft",
+      "app": "SolidCraft.app",
+      "bundle_ids": [
+        "ai.storyteller.solidcraft",
+        "io.tangencylabs.solidcraft"
+      ],
+      "source": "homebrew:solidcraft"
+    },
+    {
+      "name": "SourceGit",
+      "repo": "ybeapps/homebrew-sourcegit",
+      "app": "SourceGit.app",
+      "bundle_ids": [
+        "com.sourcegit.app"
+      ],
+      "source": "homebrew:sourcegit"
+    },
+    {
+      "name": "Squirrel",
+      "repo": "rime/squirrel",
+      "app": "Squirrel.app",
+      "bundle_ids": [
+        "com.googlecode.rimeime.inputmethod",
+        "com.googlecode.rimeime.inputmethod.squirrel",
+        "com.googlecode.rimeime.squirrel.pkg",
+        "im.rime.inputmethod",
+        "im.rime.inputmethod.squirrel",
+        "squirrel.app"
+      ],
+      "source": "homebrew:squirrel-app"
+    },
+    {
+      "name": "Stats",
+      "repo": "exelban/stats",
+      "app": "Stats.app",
+      "bundle_ids": [
+        "eu.exelban.stats"
+      ],
+      "source": "homebrew:stats"
+    },
+    {
+      "name": "Status Trio",
+      "repo": "lingyired/status-trio",
+      "app": "Status Trio.app",
+      "bundle_ids": [
+        "com.lingsmbp.statustrio"
+      ],
+      "source": "homebrew:status-trio"
+    },
+    {
+      "name": "Stirling PDF",
+      "repo": "Stirling-Tools/Stirling-PDF",
+      "app": "Stirling PDF.app",
+      "bundle_ids": [
+        "stirling.pdf.dev"
+      ],
+      "source": "homebrew:stirling-pdf"
+    },
+    {
+      "name": "Super Productivity",
+      "repo": "super-productivity/super-productivity",
+      "app": "Super Productivity.app",
+      "bundle_ids": [
+        "com.super-productivity.app"
+      ],
+      "source": "homebrew:super-productivity"
+    },
+    {
+      "name": "Swift Quit",
+      "repo": "onebadidea/swiftquit",
+      "app": "Swift Quit.app",
+      "bundle_ids": [
+        "onebadidea.swift-quit"
+      ],
+      "source": "homebrew:swift-quit"
+    },
+    {
+      "name": "SwiftBar",
+      "repo": "swiftbar/SwiftBar",
+      "app": "SwiftBar.app",
+      "bundle_ids": [
+        "com.ameba",
+        "com.ameba.swiftbar",
+        "com.ameba.swiftbar-launchatloginhelper"
+      ],
+      "source": "homebrew:swiftbar"
+    },
+    {
+      "name": "SwiftFormat for Xcode",
+      "repo": "nicklockwood/SwiftFormat",
+      "app": "SwiftFormat for Xcode.app",
+      "bundle_ids": [
+        "com.charcoaldesign",
+        "com.charcoaldesign.swiftformat",
+        "com.charcoaldesign.swiftformat-for-xcode",
+        "com.charcoaldesign.swiftformat-for-xcode.sourceeditorextension"
+      ],
+      "source": "homebrew:swiftformat-for-xcode"
+    },
+    {
+      "name": "SwitchHosts",
+      "repo": "oldj/SwitchHosts",
+      "app": "SwitchHosts.app",
+      "bundle_ids": [
+        ".switchhosts",
+        "net.oldj",
+        "net.oldj.switchhosts"
+      ],
+      "source": "homebrew:switchhosts"
+    },
+    {
+      "name": "Syncthing",
+      "repo": "syncthing/syncthing-macos",
+      "app": "Syncthing.app",
+      "bundle_ids": [
+        "com.github.xor-gate.syncthing-macosx"
+      ],
+      "source": "homebrew:syncthing-app"
+    },
+    {
+      "name": "Syntax Highlight",
+      "repo": "sbarex/SourceCodeSyntaxHighlight",
+      "app": "Syntax Highlight.app",
+      "bundle_ids": [
+        "group.org.sbarex",
+        "group.org.sbarex.syntaxhighlight",
+        "org.sbarex",
+        "org.sbarex.sourcecodesyntaxhighlight",
+        "org.sbarex.sourcecodesyntaxhighlight.help",
+        "org.sbarex.sourcecodesyntaxhighlight.quicklookextension",
+        "org.sbarex.sourcecodesyntaxhighlight.shortcutcommand"
+      ],
+      "source": "homebrew:syntax-highlight"
+    },
+    {
+      "name": "T3 Code",
+      "repo": "pingdotgg/t3code",
+      "app": "t3 code (beta).app",
+      "bundle_ids": [
+        "com.t3tools",
+        "com.t3tools.t3code"
+      ],
+      "source": "homebrew:t3-code"
+    },
+    {
+      "name": "Tabby",
+      "repo": "Eugeny/tabby",
+      "app": "Tabby.app",
+      "bundle_ids": [
+        "org.tabby",
+        "org.tabby.helper",
+        "org.tabby.shipit"
+      ],
+      "source": "homebrew:tabby"
+    },
+    {
+      "name": "TablePro",
+      "repo": "TableProApp/TablePro",
+      "app": "TablePro.app",
+      "bundle_ids": [
+        "com.tablepro"
+      ],
+      "source": "homebrew:tablepro"
+    },
+    {
+      "name": "Termora",
+      "repo": "TermoraDev/termora",
+      "app": "Termora.app",
+      "bundle_ids": [
+        ".termora"
+      ],
+      "source": "homebrew:termora"
+    },
+    {
+      "name": "TextMate",
+      "repo": "textmate/textmate",
+      "app": "TextMate.app",
+      "bundle_ids": [
+        "com.macromates.textmate"
+      ],
+      "source": "homebrew:textmate"
+    },
+    {
+      "name": "Textream",
+      "repo": "f/textream",
+      "app": "Textream.app",
+      "bundle_ids": [
+        "dev.fka",
+        "dev.fka.textream"
+      ],
+      "source": "homebrew:textream"
+    },
+    {
+      "name": "Thaw",
+      "repo": "thaw-app/Thaw",
+      "app": "Thaw.app",
+      "bundle_ids": [
+        "com.stonerl.thaw",
+        "com.stonerl.thaw.menubaritemservice"
+      ],
+      "source": "homebrew:thaw"
+    },
+    {
+      "name": "Thonny",
+      "repo": "thonny/thonny",
+      "app": "Thonny.app",
+      "bundle_ids": [
+        "org.thonny.thonny"
+      ],
+      "source": "homebrew:thonny"
+    },
+    {
+      "name": "Tinycast",
+      "repo": "abue-ammar/tinycast",
+      "app": "Tinycast.app",
+      "bundle_ids": [
+        "com.abueammar.tinycast"
+      ],
+      "source": "homebrew:tinycast"
+    },
+    {
+      "name": "Token Monitor",
+      "repo": "Javis603/token-monitor",
+      "app": "Token Monitor.app",
+      "bundle_ids": [
+        "com.javis.tokenmonitor"
+      ],
+      "source": "homebrew:token-monitor"
+    },
+    {
+      "name": "Tolaria",
+      "repo": "refactoringhq/tolaria",
+      "app": "Tolaria.app",
+      "bundle_ids": [
+        "club.refactoring.tolaria"
+      ],
+      "source": "homebrew:tolaria"
+    },
+    {
+      "name": "Transmission",
+      "repo": "transmission/transmission",
+      "app": "Transmission.app",
+      "bundle_ids": [
+        "org.m0k.transmission"
+      ],
+      "source": "homebrew:transmission"
+    },
+    {
+      "name": "UltiMaker Cura",
+      "repo": "Ultimaker/Cura",
+      "app": "UltiMaker Cura.app",
+      "bundle_ids": [
+        "nl.ultimaker.cura.dmg"
+      ],
+      "source": "homebrew:ultimaker-cura"
+    },
+    {
+      "name": "Ungoogled Chromium",
+      "repo": "ungoogled-software/ungoogled-chromium-macos",
+      "app": "chromium.app",
+      "bundle_ids": [
+        "io.ungoogled-software.ungoogled-chromium"
+      ],
+      "source": "homebrew:ungoogled-chromium"
+    },
+    {
+      "name": "UnnaturalScrollWheels",
+      "repo": "ther0n/UnnaturalScrollWheels",
+      "app": "UnnaturalScrollWheels.app",
+      "bundle_ids": [
+        "com.theron.unnaturalscrollwheels"
+      ],
+      "source": "homebrew:unnaturalscrollwheels"
+    },
+    {
+      "name": "Unsloth Desktop",
+      "repo": "unslothai/unsloth",
+      "app": "unsloth.app",
+      "bundle_ids": [
+        "ai.unsloth",
+        "ai.unsloth.studio"
+      ],
+      "source": "homebrew:unsloth"
+    },
+    {
+      "name": "Upscayl",
+      "repo": "upscayl/upscayl",
+      "app": "Upscayl.app",
+      "bundle_ids": [
+        "org.upscayl.app"
+      ],
+      "source": "homebrew:upscayl"
+    },
+    {
+      "name": "UTM",
+      "repo": "utmapp/UTM",
+      "app": "UTM.app",
+      "bundle_ids": [
+        "com.utmapp.utm"
+      ],
+      "source": "homebrew:utm"
+    },
+    {
+      "name": "VectorCraft",
+      "repo": "storytold/vectorcraft",
+      "app": "VectorCraft.app",
+      "bundle_ids": [
+        "ai.storyteller.vectorcraft"
+      ],
+      "source": "homebrew:vectorcraft"
+    },
+    {
+      "name": "Vesktop",
+      "repo": "Vencord/Vesktop",
+      "app": "Vesktop.app",
+      "bundle_ids": [
+        "dev.vencord",
+        "dev.vencord.vesktop",
+        "dev.vencord.vesktop.shipit"
+      ],
+      "source": "homebrew:vesktop"
+    },
+    {
+      "name": "VirtualBuddy",
+      "repo": "insidegui/VirtualBuddy",
+      "app": "VirtualBuddy.app",
+      "bundle_ids": [
+        "codes.rambo",
+        "codes.rambo.virtualbuddy"
+      ],
+      "source": "homebrew:virtualbuddy"
+    },
+    {
+      "name": "VisualDiffer",
+      "repo": "visualdiffer/visualdiffer",
+      "app": "VisualDiffer.app",
+      "bundle_ids": [
+        "com.visualdiffer",
+        "mlu48hp7p3.com.appgroup",
+        "mlu48hp7p3.com.appgroup.visualdiffer"
+      ],
+      "source": "homebrew:visualdiffer"
+    },
+    {
+      "name": "VoiceInk",
+      "repo": "Beingpax/VoiceInk",
+      "app": "VoiceInk.app",
+      "bundle_ids": [
+        "com.prakashjoshipax",
+        "com.prakashjoshipax.voiceink"
+      ],
+      "source": "homebrew:voiceink"
+    },
+    {
+      "name": "Vorssaint",
+      "repo": "vorssaint/vorssaint-utils",
+      "app": "Vorssaint.app",
+      "bundle_ids": [
+        "com.vorssaint.utils"
+      ],
+      "source": "homebrew:vorssaint"
+    },
+    {
+      "name": "VSCodium",
+      "repo": "VSCodium/vscodium",
+      "app": "VSCodium.app",
+      "bundle_ids": [
+        ".vscode-oss",
+        "com.vscodium",
+        "com.vscodium.shipit"
+      ],
+      "source": "homebrew:vscodium"
+    },
+    {
+      "name": "WailBrew",
+      "repo": "wickenico/WailBrew",
+      "app": "WailBrew.app",
+      "bundle_ids": [
+        ".wailbrew",
+        "dev.wailbrew",
+        "io.github.wickenico",
+        "io.github.wickenico.wailbrew"
+      ],
+      "source": "homebrew:wailbrew"
+    },
+    {
+      "name": "Weasis",
+      "repo": "nroduit/Weasis",
+      "app": "Weasis.app",
+      "bundle_ids": [
+        ".weasis",
+        "org.weasis.launcher",
+        "org.weasis.viewer",
+        "weasis.app"
+      ],
+      "source": "homebrew:weasis"
+    },
+    {
+      "name": "WezTerm",
+      "repo": "wezterm/wezterm",
+      "app": "WezTerm.app",
+      "bundle_ids": [
+        "com.github.wez.wezterm"
+      ],
+      "source": "homebrew:wezterm"
+    },
+    {
+      "name": "WhatCable",
+      "repo": "darrylmorley/whatcable",
+      "app": "WhatCable.app",
+      "bundle_ids": [
+        "uk.whatcable.whatcable"
+      ],
+      "source": "homebrew:whatcable"
+    },
+    {
+      "name": "xbar",
+      "repo": "matryer/xbar",
+      "app": "xbar.app",
+      "bundle_ids": [
+        "com.xbarapp.app"
+      ],
+      "source": "homebrew:xbar"
+    },
+    {
+      "name": "Xcodes",
+      "repo": "XcodesOrg/XcodesApp",
+      "app": "Xcodes.app",
+      "bundle_ids": [
+        "com.robotsandpencils",
+        "com.robotsandpencils.xcodesapp",
+        "com.robotsandpencils.xcodesapp.helper",
+        "com.xcodesorg",
+        "com.xcodesorg.xcodesapp",
+        "com.xcodesorg.xcodesapp.helper"
+      ],
+      "source": "homebrew:xcodes-app"
+    },
+    {
+      "name": "Yaak",
+      "repo": "mountain-loop/yaak",
+      "app": "Yaak.app",
+      "bundle_ids": [
+        "app.yaak",
+        "app.yaak.desktop"
+      ],
+      "source": "homebrew:yaak"
+    },
+    {
+      "name": "Zed",
+      "repo": "zed-industries/zed",
+      "app": "Zed.app",
+      "bundle_ids": [
+        "dev.zed.zed"
+      ],
+      "source": "homebrew:zed"
+    },
+    {
+      "name": "Zed Attack Proxy",
+      "repo": "zaproxy/zaproxy",
+      "app": "zap.app",
+      "bundle_ids": [
+        "org.zaproxy.addon",
+        "org.zaproxy.zap"
+      ],
+      "source": "homebrew:zap"
+    },
+    {
+      "name": "Zen Browser",
+      "repo": "zen-browser/desktop",
+      "app": "zen.app",
+      "bundle_ids": [
+        "app.zen-browser.zen"
+      ],
+      "source": "homebrew:zen"
+    },
+    {
+      "name": "Zettlr",
+      "repo": "Zettlr/Zettlr",
+      "app": "Zettlr.app",
+      "bundle_ids": [
+        "com.zettlr.app"
+      ],
+      "source": "homebrew:zettlr"
+    }
+  ]
+}

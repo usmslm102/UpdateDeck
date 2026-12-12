@@ -126,7 +126,7 @@ pub const MATRIX: &[Coverage] = &[
         guide: Yes,
         apply: No,
         implemented: true,
-        note: "Online, opt-in per app. For an app you link to its GitHub repository (UpdateDeck suggests one when the app names it), compares the newest published release with the installed version. Tags that name another product are not trusted.",
+        note: "Online. For an app you link to its GitHub repository (UpdateDeck suggests one when the app names it), or a popular app on the built-in list that has no feed of its own, compares the newest published release with the installed version. Tags that name another product are not trusted.",
     },
     Coverage {
         source: SourceId::NpmGlobal,

@@ -354,6 +354,10 @@ pub struct Observation {
     /// Apps or developer packages.
     #[serde(default)]
     pub area: Area,
+    /// Third-party knowledge (a built-in list) rather than the app's own
+    /// record: ranks like a catalog when sources disagree.
+    #[serde(default)]
+    pub secondary: bool,
 }
 
 impl Observation {
@@ -374,6 +378,7 @@ impl Observation {
             location: None,
             kind: String::new(),
             area: source.areas()[0],
+            secondary: false,
         }
     }
 }

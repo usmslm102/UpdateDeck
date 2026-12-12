@@ -44,7 +44,7 @@ const REVALIDATE_AFTER_SECS: u64 = 3 * 60 * 60;
 /// When the catalog can't be reached, a cached index is still used for this
 /// long; after that its "no update" answers aren't trusted.
 const USABLE_OFFLINE_SECS: u64 = 3 * 24 * 60 * 60;
-const INDEX_FORMAT: u32 = 2;
+const INDEX_FORMAT: u32 = 3;
 const INDEX_FILE: &str = "homebrew-cask-index.json";
 
 // ---------------------------------------------------------------- Index
@@ -70,6 +70,10 @@ pub struct CaskEntry {
     pub deprecated: bool,
     pub auto_updates: bool,
     pub homepage: Option<String>,
+    /// `owner/repo` when the cask downloads from that repository's GitHub
+    /// releases.
+    #[serde(default)]
+    pub github_repo: Option<String>,
 }
 
 impl CaskEntry {
@@ -148,8 +152,19 @@ struct RawCask {
     disabled: bool,
     auto_updates: Option<bool>,
     homepage: Option<String>,
+    url: Option<String>,
     #[serde(default)]
     variations: Option<HashMap<String, Value>>,
+}
+
+/// `owner/repo` from a GitHub release download URL.
+pub fn github_release_repo(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://github.com/")?;
+    let mut parts = rest.split('/');
+    let (owner, repo) = (parts.next()?, parts.next()?);
+    (parts.next()? == "releases" && parts.next()? == "download")
+        .then(|| crate::github::parse_repo(&format!("{owner}/{repo}")))
+        .flatten()
 }
 
 fn strings(v: &Value) -> Vec<&str> {
@@ -324,6 +339,11 @@ fn entry_from(c: RawCask, key: Option<&str>) -> Option<CaskEntry> {
             deprecated: c.deprecated,
             auto_updates: c.auto_updates.unwrap_or(false),
             homepage: c.homepage,
+            github_repo: variation
+                .and_then(|v| v.get("url"))
+                .and_then(Value::as_str)
+                .or(c.url.as_deref())
+                .and_then(github_release_repo),
         })
     }
 }
@@ -511,6 +531,10 @@ fn catalog_observation(path: &Path, info: &BundleInfo, e: &CaskEntry, macos: Opt
     o.notes = notes;
     if let Some(h) = &e.homepage {
         o.links.push(Link::new("Vendor website", h.clone()));
+    }
+    if let Some(r) = &e.github_repo {
+        o.links
+            .push(Link::new("Releases on GitHub", format!("https://github.com/{r}/releases")));
     }
     o.links.push(Link::new(
         "Homebrew catalog entry",
@@ -776,6 +800,8 @@ mod tests {
         assert_eq!(zed.app_names, vec!["zed.app"]);
         assert!(zed.ids.contains(&"dev.zed.zed".to_string()));
         assert_eq!(zed.min_macos.as_deref(), Some("12"));
+        assert_eq!(zed.github_repo.as_deref(), Some("zed-industries/zed"));
+        assert_eq!(zoom.github_repo, None);
     }
 
     #[test]
