@@ -1,0 +1,11 @@
+   -    \ 
+Name                          Id                                                        Version         Available       Source
+------------------------------------------------------------------------------------------------------------------------------
+Microsoft Edge                Microsoft.Edge                                            124.0.2478.80   124.0.2478.97   winget
+7-Zip 23.01 (x64)             7zip.7zip                                                 23.01                           winget
+Legacy Tool                   Vendor.LegacyTool                                         Unknown                         winget
+Old Driver Utility            ARP\Machine\X64\{8A69D345-D564-463C-AFF1-A69D9E530F96}    1.0.3
+Contoso Super Long Product…   Contoso.SuperLongProductIdent…                            5.2.1           5.3.0           winget
+Microsoft To Do               9WZDNCRFJ3TJ                                              2.114.7122.0    2.115.0.0       msstore
+Windows Terminal              Microsoft.WindowsTerminal                                 1.19.10821.0                    winget
+4 upgrades available.

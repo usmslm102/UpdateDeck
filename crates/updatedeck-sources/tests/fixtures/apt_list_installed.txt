@@ -1,0 +1,7 @@
+Listing...
+bash/noble,now 5.2.21-2ubuntu4 amd64 [installed]
+libssl3t64/noble-updates,noble-security,now 3.0.13-0ubuntu3.4 amd64 [installed,upgradable to: 3.0.13-0ubuntu3.5]
+openssl/noble-updates,noble-security,now 3.0.13-0ubuntu3.4 amd64 [installed,upgradable to: 3.0.13-0ubuntu3.5]
+vim/noble-updates,now 2:9.1.0016-1ubuntu7.3 amd64 [installed,upgradable to: 2:9.1.0016-1ubuntu7.4]
+tzdata/noble-updates,noble-security,now 2024a-3ubuntu1.1 all [installed,automatic]
+mytool/now 1.4.0 amd64 [installed,local]

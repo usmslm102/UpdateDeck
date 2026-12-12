@@ -1,0 +1,7 @@
+bash		5.2.21-2ubuntu4	amd64	ii 
+libssl3t64	openssl	3.0.13-0ubuntu3.4	amd64	ii 
+openssl		3.0.13-0ubuntu3.4	amd64	ii 
+vim		2:9.1.0016-1ubuntu7.3	amd64	ii 
+tzdata		2024a-3ubuntu1.1	all	ii 
+mytool		1.4.0	amd64	ii 
+oldpkg		0.9	amd64	rc 

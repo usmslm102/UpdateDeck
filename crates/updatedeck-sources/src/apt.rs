@@ -1,1 +1,286 @@
-//! placeholder
+//! APT / dpkg on Ubuntu.
+//!
+//! Read-only commands, no root needed:
+//! * `dpkg-query -W` — every installed package (inventory) and its source package;
+//! * `apt list --installed` — which installed versions come from a configured
+//!   repository (`[installed,local]` means none does);
+//! * `apt list --upgradable` — candidate versions and the suites (pockets)
+//!   that publish them.
+//!
+//! Security: an update is labelled security-related only when APT's candidate
+//! for the installed package is published in a `*-security` pocket of the
+//! configured release (e.g. `noble-security`, `noble-infra-security` for
+//! Ubuntu Pro ESM). That is Ubuntu's own signal for the package's channel.
+//!
+//! Freshness: APT answers from local package lists, refreshed by
+//! `apt update` (or automatically by Ubuntu's daily timer). Lists older than
+//! [`STALE_AFTER_SECS`] make "up to date" untrustworthy.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::time::Duration;
+
+use updatedeck_core::engine::{AdapterError, ScanContext, SourceAdapter};
+use updatedeck_core::model::*;
+use updatedeck_core::process::Cmd;
+
+use crate::util::{STALE_AFTER_SECS, find_program, newest_mtime};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DpkgEntry {
+    pub name: String,
+    pub source: String,
+    pub version: String,
+    pub arch: String,
+}
+
+/// `dpkg-query -W -f='${Package}\t${source:Package}\t${Version}\t${Architecture}\t${db:Status-Abbrev}\n'`
+pub fn parse_dpkg(out: &str) -> Vec<DpkgEntry> {
+    out.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            if f.len() < 5 || !f[4].starts_with("ii") {
+                return None;
+            }
+            let name = f[0].trim().to_string();
+            let source = if f[1].trim().is_empty() { name.clone() } else { f[1].trim().to_string() };
+            Some(DpkgEntry { name, source, version: f[2].trim().to_string(), arch: f[3].trim().to_string() })
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AptLine {
+    pub name: String,
+    pub suites: Vec<String>,
+    pub version: String,
+    pub arch: String,
+    pub flags: Vec<String>,
+}
+
+impl AptLine {
+    pub fn key(&self) -> String {
+        format!("{}:{}", self.name, self.arch)
+    }
+    pub fn flag_value(&self, prefix: &str) -> Option<&str> {
+        self.flags.iter().find_map(|f| f.strip_prefix(prefix)).map(str::trim)
+    }
+}
+
+/// `apt list` lines: `name/suite1,suite2 version arch [flag,flag: value]`.
+pub fn parse_apt_list(out: &str) -> Vec<AptLine> {
+    out.lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            if l.is_empty() || l.starts_with("Listing") || l.starts_with("WARNING") {
+                return None;
+            }
+            let (head, flags) = match l.split_once(" [") {
+                Some((h, f)) => (h, f.trim_end_matches(']')),
+                None => (l, ""),
+            };
+            let mut parts = head.split_whitespace();
+            let name_suites = parts.next()?;
+            let version = parts.next()?.to_string();
+            let arch = parts.next()?.to_string();
+            let (name, suites) = name_suites.split_once('/')?;
+            Some(AptLine {
+                name: name.to_string(),
+                suites: suites.split(',').map(str::to_string).collect(),
+                version,
+                arch,
+                flags: flags.split(',').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect(),
+            })
+        })
+        .collect()
+}
+
+pub fn observations(dpkg: &[DpkgEntry], installed: &[AptLine], upgradable: &[AptLine]) -> Vec<Observation> {
+    let installed: HashMap<String, &AptLine> = installed.iter().map(|l| (l.key(), l)).collect();
+    let upgradable: HashMap<String, &AptLine> = upgradable.iter().map(|l| (l.key(), l)).collect();
+    dpkg.iter()
+        .map(|d| {
+            let key = format!("{}:{}", d.name, d.arch);
+            let mut o = Observation::new(SourceId::Apt, key.clone(), d.name.clone());
+            o.kind = "Package".into();
+            o.version_scheme = VersionScheme::Debian;
+            o.installed_version = Some(d.version.clone());
+            o.identity.push(IdentityKey::DpkgPackage(key.clone()));
+            o.links.push(Link::new("Ubuntu changelog", format!("https://launchpad.net/ubuntu/+source/{}/+changelog", d.source)));
+            if d.source != d.name {
+                o.notes.push(format!("Built from source package {}.", d.source));
+            }
+            let inst = installed.get(&key);
+            if inst.is_some_and(|l| l.flags.iter().any(|f| f == "automatic")) {
+                o.notes.push("Installed automatically as a dependency.".into());
+            }
+            if let Some(up) = upgradable.get(&key) {
+                let security_suite = up.suites.iter().find(|s| s.ends_with("-security"));
+                let security = security_suite.map(|s| SecurityEvidence {
+                    reason: format!(
+                        "Ubuntu publishes the new version {} in the {s} pocket for this release, which carries security fixes for the version you have ({}).",
+                        up.version, d.version
+                    ),
+                    advisories: vec![
+                        Link::new(format!("Ubuntu CVE tracker: {}", d.source), format!("https://ubuntu.com/security/cves?package={}", d.source)),
+                        Link::new("Ubuntu security notices", format!("https://ubuntu.com/security/notices?details={}", d.source)),
+                    ],
+                });
+                o.notes.push(format!("New version is published in: {}.", up.suites.join(", ")));
+                o.provenance = Some(Provenance::PackageManager(SourceId::Apt));
+                let label = if security.is_some() { "Install this security update with Software Updater" } else { "Update with Software Updater" };
+                o.action = Some(NextAction::new(ActionKind::OfficialUpdater, label).command(format!("sudo apt install --only-upgrade {}", d.name)));
+                o.check = CheckResult::Outdated { available: up.version.clone(), security };
+            } else if let Some(i) = inst {
+                if i.flags.iter().any(|f| f == "local") {
+                    o.provenance = Some(Provenance::LocalPackage);
+                    o.check = CheckResult::Unknown {
+                        reason: "No configured repository provides this package (installed from a .deb file, or its repository was removed), so APT can't check it.".into(),
+                    };
+                    o.action = Some(NextAction::new(ActionKind::Manual, "Check the vendor's website for a newer .deb or an official repository"));
+                } else {
+                    o.provenance = Some(Provenance::PackageManager(SourceId::Apt));
+                    o.check = CheckResult::Current { available: Some(i.version.clone()) };
+                }
+            } else {
+                o.check = CheckResult::Unknown { reason: "dpkg lists this package but APT doesn't; it may be half-installed.".into() };
+            }
+            o
+        })
+        .collect()
+}
+
+/// `ID` and `VERSION_CODENAME` from os-release.
+pub fn os_release(text: &str) -> (Option<String>, Option<String>) {
+    let get = |k: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(&format!("{k}=")))
+            .map(|v| v.trim_matches('"').to_string())
+    };
+    (get("ID"), get("VERSION_CODENAME"))
+}
+
+pub fn lists_refreshed_at() -> Option<UnixTime> {
+    let stamp = crate::util::mtime(Path::new("/var/lib/apt/periodic/update-success-stamp"));
+    let lists = newest_mtime(Path::new("/var/lib/apt/lists"), &|n| n.ends_with("Release"));
+    match (stamp, lists) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+#[derive(Default)]
+pub struct Apt;
+
+impl SourceAdapter for Apt {
+    fn id(&self) -> SourceId {
+        SourceId::Apt
+    }
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(60)
+    }
+    fn scan(&self, ctx: &ScanContext) -> Result<SourceOutput, AdapterError> {
+        let dpkg_query = find_program("dpkg-query", &["/usr/bin/dpkg-query"])
+            .ok_or_else(|| AdapterError::Unavailable("dpkg is not installed (this isn't a Debian/Ubuntu system)".into()))?;
+        let apt = find_program("apt", &["/usr/bin/apt"]).ok_or_else(|| AdapterError::Unavailable("apt is not installed".into()))?;
+        let mut notes = Vec::new();
+        if let Ok(text) = std::fs::read_to_string("/etc/os-release") {
+            let (id, codename) = os_release(&text);
+            if id.as_deref() != Some("ubuntu") {
+                notes.push(format!(
+                    "This system reports ID={}; the APT adapter is built and tested for Ubuntu. Security labelling relies on Ubuntu's -security pockets.",
+                    id.unwrap_or_else(|| "unknown".into())
+                ));
+            }
+            if let Some(c) = codename {
+                notes.push(format!("Release: {c}."));
+            }
+        }
+        let env = |c: Cmd| c.env("LC_ALL", "C").env("LANG", "C");
+
+        ctx.progress("Reading installed packages (dpkg)…");
+        let fmt = "${Package}\t${source:Package}\t${Version}\t${Architecture}\t${db:Status-Abbrev}\n";
+        let dpkg = env(Cmd::new(dpkg_query.to_string_lossy()).args(["-W", "-f", fmt])).run(&ctx.cancel, ctx.deadline)?;
+        let dpkg = parse_dpkg(&dpkg.stdout);
+        ctx.check_cancelled()?;
+
+        ctx.progress(format!("Matching {} packages to repositories…", dpkg.len()));
+        let installed = env(Cmd::new(apt.to_string_lossy()).args(["list", "--installed"])).run(&ctx.cancel, ctx.deadline)?;
+        ctx.check_cancelled()?;
+        ctx.progress("Looking for newer versions…");
+        let upgradable = env(Cmd::new(apt.to_string_lossy()).args(["list", "--upgradable"])).run(&ctx.cancel, ctx.deadline)?;
+
+        let observations = observations(&dpkg, &parse_apt_list(&installed.stdout), &parse_apt_list(&upgradable.stdout));
+        let now = now_unix();
+        let freshness = match lists_refreshed_at() {
+            Some(t) if now.saturating_sub(t) > STALE_AFTER_SECS => {
+                Freshness::Stale { refreshed_at: t, refresh_hint: "sudo apt update   (or open Software Updater)".into() }
+            }
+            Some(t) => Freshness::Fresh { refreshed_at: Some(t) },
+            None => Freshness::Stale { refreshed_at: 0, refresh_hint: "sudo apt update".into() },
+        };
+        notes.push("Ran `dpkg-query -W`, `apt list --installed` and `apt list --upgradable`. Phased updates may be listed before Software Updater offers them.".into());
+        Ok(SourceOutput { observations, freshness: Some(freshness), tool_version: None, notes })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DPKG: &str = include_str!("../tests/fixtures/dpkg_query.txt");
+    const INSTALLED: &str = include_str!("../tests/fixtures/apt_list_installed.txt");
+    const UPGRADABLE: &str = include_str!("../tests/fixtures/apt_list_upgradable.txt");
+
+    fn obs() -> Vec<Observation> {
+        observations(&parse_dpkg(DPKG), &parse_apt_list(INSTALLED), &parse_apt_list(UPGRADABLE))
+    }
+    fn find<'a>(v: &'a [Observation], id: &str) -> &'a Observation {
+        v.iter().find(|o| o.native_id == id).unwrap_or_else(|| panic!("{id}"))
+    }
+
+    #[test]
+    fn parses_apt_lines() {
+        let l = parse_apt_list("Listing... Done\nopenssl/noble-updates,noble-security 3.0.13-0ubuntu3.5 amd64 [upgradable from: 3.0.13-0ubuntu3.4]\n");
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].suites, vec!["noble-updates", "noble-security"]);
+        assert_eq!(l[0].flag_value("upgradable from:"), Some("3.0.13-0ubuntu3.4"));
+    }
+
+    #[test]
+    fn dpkg_skips_removed_packages() {
+        let d = parse_dpkg(DPKG);
+        assert!(d.iter().all(|e| e.name != "oldpkg"), "rc (config-files) packages are not installed");
+        assert_eq!(d.iter().find(|e| e.name == "libssl3t64").unwrap().source, "openssl");
+    }
+
+    #[test]
+    fn security_only_from_security_pocket() {
+        let v = obs();
+        let ssl = find(&v, "libssl3t64:amd64");
+        match &ssl.check {
+            CheckResult::Outdated { available, security: Some(sec) } => {
+                assert_eq!(available, "3.0.13-0ubuntu3.5");
+                assert!(sec.reason.contains("noble-security"));
+                assert!(sec.advisories[0].url.contains("package=openssl"));
+            }
+            other => panic!("{other:?}"),
+        }
+        let vim = find(&v, "vim:amd64");
+        assert!(matches!(vim.check, CheckResult::Outdated { security: None, .. }), "updates-only pocket is not security");
+    }
+
+    #[test]
+    fn local_packages_and_current_ones() {
+        let v = obs();
+        assert!(matches!(find(&v, "mytool:amd64").check, CheckResult::Unknown { .. }));
+        assert_eq!(find(&v, "mytool:amd64").provenance, Some(Provenance::LocalPackage));
+        assert!(matches!(find(&v, "bash:amd64").check, CheckResult::Current { .. }));
+        assert!(matches!(find(&v, "tzdata:all").check, CheckResult::Current { .. }));
+    }
+
+    #[test]
+    fn os_release_fields() {
+        assert_eq!(os_release("NAME=\"Ubuntu\"\nID=ubuntu\nVERSION_CODENAME=noble\n"), (Some("ubuntu".into()), Some("noble".into())));
+    }
+}

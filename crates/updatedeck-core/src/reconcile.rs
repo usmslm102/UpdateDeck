@@ -197,11 +197,15 @@ fn build_row(
             match &report.freshness {
                 Freshness::Stale { refreshed_at, refresh_hint } => (
                     RowStatus::CouldntCheck {
-                        reason: format!(
-                            "{}'s catalog was last refreshed {}, so \"no update\" can't be trusted.",
-                            o.source.label(),
-                            timefmt::relative(*refreshed_at, input.now)
-                        ),
+                        reason: if *refreshed_at == 0 {
+                            format!("{}'s catalog has never been refreshed on this computer, so \"no update\" can't be trusted.", o.source.label())
+                        } else {
+                            format!(
+                                "{}'s catalog was last refreshed {}, so \"no update\" can't be trusted.",
+                                o.source.label(),
+                                timefmt::relative(*refreshed_at, input.now)
+                            )
+                        },
                     },
                     Evidence::Matched,
                     NextAction::new(ActionKind::FixScan, format!("Refresh {}'s catalog, then check again", o.source.label())).command(refresh_hint.clone()),

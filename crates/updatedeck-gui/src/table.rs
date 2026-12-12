@@ -304,6 +304,8 @@ impl TableDelegate for AppTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // `gpui_kit::*` exports GPUI's `test` attribute; use the standard one.
+    use core::prelude::v1::test;
     use updatedeck_core::fixture;
 
     #[test]

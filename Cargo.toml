@@ -13,7 +13,6 @@ updatedeck-core = { path = "crates/updatedeck-core" }
 updatedeck-sources = { path = "crates/updatedeck-sources" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-log = "0.4"
 
 [profile.release]
 lto = "thin"
