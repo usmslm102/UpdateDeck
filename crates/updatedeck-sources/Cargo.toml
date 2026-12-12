@@ -1,0 +1,17 @@
+[package]
+name = "updatedeck-sources"
+description = "Source adapters for UpdateDeck: WinGet, Windows installed apps, Homebrew, macOS app bundles, APT."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+updatedeck-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+plist = "1"
+dirs = "6"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"

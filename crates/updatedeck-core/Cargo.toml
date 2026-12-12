@@ -1,0 +1,11 @@
+[package]
+name = "updatedeck-core"
+description = "Platform-independent scan engine, matching, and version logic for UpdateDeck."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+dirs = "6"
