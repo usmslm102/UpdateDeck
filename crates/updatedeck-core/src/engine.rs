@@ -95,6 +95,10 @@ impl ScanHandle {
     pub fn cancel_token(&self) -> CancelToken {
         self.cancel.clone()
     }
+    /// Split into the event receiver and the cancel token.
+    pub fn into_parts(self) -> (Receiver<ScanEvent>, CancelToken) {
+        (self.events, self.cancel)
+    }
 }
 
 /// Start a scan on background threads. Returns immediately.

@@ -1,5 +1,6 @@
 [package]
 name = "updatedeck-gui"
+description = "UpdateDeck desktop app (GPUI + GPUI Kit)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +10,18 @@ name = "updatedeck"
 path = "src/main.rs"
 
 [dependencies]
-# GPUI Kit pins upstream GPUI (=0.3.0, zed-industries/gpui) through its default
-# `gpui-pre` backend. The optional GPUI Fast fork is intentionally not enabled.
+updatedeck-core.workspace = true
+updatedeck-sources.workspace = true
+serde_json.workspace = true
+# GPUI Kit is confined to this crate. Its default `gpui-pre` backend pins
+# upstream GPUI (=0.3.0, github.com/zed-industries/gpui). The optional GPUI
+# Fast fork is intentionally not enabled.
 gpui-kit = "=0.13.0"
+memory-stats = "1"
+
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+[features]
+# Development only: `--screenshots <dir>` renders the window offscreen to PNGs
+# (uses GPUI's test-support `render_to_image`). Not part of release builds.
+screenshots = ["gpui-kit/test-support", "dep:image"]

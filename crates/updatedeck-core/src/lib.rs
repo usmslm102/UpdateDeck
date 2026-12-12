@@ -22,6 +22,7 @@ pub mod matrix;
 pub mod model;
 pub mod process;
 pub mod reconcile;
+pub mod session;
 pub mod timefmt;
 pub mod version;
 
