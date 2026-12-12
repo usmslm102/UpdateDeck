@@ -192,7 +192,7 @@ The app also shows this matrix under **Sources**. *Detect* means it can list ins
 | Homebrew's app catalog (apps Homebrew didn't install) | macOS | — | Partial (online; strict name + bundle ID match) | Partial | No | Available |
 | GitHub releases (built-in list, apps you link) | macOS | — | Yes (online) | Yes | No | Available |
 | APT | Ubuntu | Yes | Yes | Yes | No | Available |
-| npm / pnpm / Bun global packages | All | Yes | Yes (online) | Yes | No | Available |
+| npm / pnpm / Bun global packages | All | Yes | Partial (public npm only) | Yes | No | Available |
 | `cargo install` crates | All | Yes | Yes (online) | Yes | No | Available |
 | rustup toolchains | All | Yes | Yes (online) | Yes | No | Available |
 | uv tools / pipx | All | Yes | Yes (online) | Yes | No | Available |
@@ -450,6 +450,8 @@ The 5,000-row smoke test used the same searchable, sortable table as the app (re
 | Idle memory with 5,000 rows | 76–79 MB | |
 
 The table above is from the build before the Developer view. The current build was re-run 6 times, the last 2 after the header redesign. Its filter and sort work was: tab switch 0.1–0.9 ms; search 3.4–7.7 ms; sort by App or Status 1.3–3.7 ms; sort by Installed version 13–32 ms. First render with 5,000 rows took 96–175 ms, and idle memory was 83–84 MB. **Time to next frame was not re-measured**: the screen was locked during those runs, so macOS drew no frames, and the report records `null` for those steps.
+
+Two subsequent macOS release smoke runs after the registry changes rendered 5,000 rows in 126–152 ms and used 68–84 MB at idle. Search computation took 5.5–6.5 ms and installed-version sorting took 14–30 ms. Both runs completed all scripted steps, but neither received next-frame callbacks for them. Scroll latency and visible responsiveness remain unmeasured in these runs.
 
 **Ubuntu 24.04.5 container, arm64, on the same M4.** The container had 10 vCPUs and 8 GB, and ran under Xvfb with Mesa lavapipe (software Vulkan). Expect a real Ubuntu desktop with a GPU to render faster. Each figure comes from 3 runs.
 

@@ -629,16 +629,15 @@ impl Dashboard {
                     });
                     window.refresh();
                 });
-                let mut waited = Duration::ZERO;
+                let frame_wait = Instant::now();
                 let frame = loop {
                     if let Ok(d) = rx.try_recv() {
                         break Some(d);
                     }
-                    if waited > Duration::from_secs(5) {
+                    if frame_wait.elapsed() >= Duration::from_secs(5) {
                         break None;
                     }
                     cx.background_executor().timer(Duration::from_millis(1)).await;
-                    waited += Duration::from_millis(1);
                 };
                 let _ = this.update(cx, |this, cx| {
                     let d = this.table.read(cx).delegate();
