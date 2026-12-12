@@ -103,19 +103,50 @@ pub fn only_pypi(value: &str) -> bool {
 }
 
 /// Whether a uv.toml or pip.conf sets a package index other than PyPI.
+/// Deliberately broad, so that it errs towards "custom": any section whose
+/// name mentions an index, and any key that mentions `index` or
+/// `find-links` (with `=` or `:`, dotted or not, `_` or `-`) whose value,
+/// including indented continuation lines, isn't only PyPI.
 pub fn index_config_is_custom(text: &str) -> bool {
-    text.lines().any(|l| {
-        let l = l.trim();
-        if l.starts_with("[[index]]") || l.starts_with("[index]") || l.starts_with("[[tool.uv.index]]") {
+    let mut in_index_value = false;
+    for raw in text.lines() {
+        let l = raw.trim();
+        if l.is_empty() || l.starts_with('#') || l.starts_with(';') {
+            continue;
+        }
+        // A continuation of the previous value (pip) or of a TOML array.
+        if in_index_value && (raw.starts_with([' ', '\t']) || l.starts_with(['"', '\'', ']', '{', '}'])) {
+            if !l.trim_matches([',', ']', '[', '{', '}']).trim().is_empty() && !only_pypi(l.trim_end_matches(',')) {
+                return true;
+            }
+            continue;
+        }
+        in_index_value = false;
+        if l.starts_with('[') {
+            if l.to_ascii_lowercase().contains("index") {
+                return true;
+            }
+            continue;
+        }
+        let Some(sep) = l.find(['=', ':']) else { continue };
+        let (k, v) = (&l[..sep], &l[sep + 1..]);
+        let k = k.trim().trim_matches(['"', '\'']).to_ascii_lowercase().replace('_', "-");
+        let index_like = (k.contains("index") && !k.ends_with("index-strategy")) || k.contains("find-links");
+        if !index_like {
+            continue;
+        }
+        let v = v.trim();
+        if matches!(v, "[" | "") {
+            // The value continues on the next lines.
+            in_index_value = true;
+            continue;
+        }
+        if !only_pypi(v) {
             return true;
         }
-        let Some((k, v)) = l.split_once('=') else { return false };
-        let k = k.trim().trim_matches('"').replace('_', "-");
-        matches!(
-            k.as_str(),
-            "index-url" | "extra-index-url" | "default-index" | "find-links" | "index"
-        ) && !only_pypi(v)
-    })
+        in_index_value = true;
+    }
+    false
 }
 
 /// PyPI's normalized project name.
@@ -382,12 +413,15 @@ pub fn parse_pipx(json: &str) -> Result<Vec<PyTool>, String> {
             let package = get("package").unwrap_or_else(|| name.clone());
             // Without pipx's record of what was installed, where it came
             // from is unknown.
-            let Some(spec) = get("package_or_url") else {
+            let Some(spec) = get("package_or_url").filter(|s| {
+                let s = s.trim();
+                !s.is_empty() && !s.starts_with('-') && !s.contains(" -")
+            }) else {
                 out.push(PyTool {
                     name: package,
                     version: get("package_version"),
                     non_index: None,
-                    unsure_index: Some("pipx's record of how it was installed is missing".into()),
+                    unsure_index: Some("pipx's record of how it was installed is missing or unusual".into()),
                 });
                 continue;
             };
@@ -397,11 +431,14 @@ pub fn parse_pipx(json: &str) -> Result<Vec<PyTool>, String> {
                 .and_then(Value::as_array)
                 .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
                 .unwrap_or_default();
+            // `-i URL`, `-iURL`, `--index-url=URL`, `--extra-index-url`,
+            // `--no-index`, `-f`, `--find-links`…: any index option at all.
             let unsure_index = pip_args
                 .iter()
                 .any(|a| {
-                    let a = a.split('=').next().unwrap_or(a);
-                    matches!(a, "-i" | "--index-url" | "--extra-index-url" | "-f" | "--find-links")
+                    let a = a.trim();
+                    (a.starts_with("-i") || a.starts_with("-f"))
+                        || (a.starts_with("--") && (a.contains("index") || a.contains("find-links")))
                 })
                 .then(|| "it was installed with another package index".to_string());
             out.push(PyTool {
@@ -544,5 +581,54 @@ mod tests {
         assert!(index_config_is_custom("index-url = https://mirror.example/pypi.org/simple\n"));
         assert!(only_pypi("https://pypi.org/simple https://files.pythonhosted.org/x"));
         assert!(only_pypi("https://pypi.org/simple"));
+        // Other spellings pip and uv accept.
+        assert!(index_config_is_custom(
+            "[global]\nindex-url: https://pkgs.example.com/simple\n"
+        ));
+        assert!(index_config_is_custom(
+            "[global]\nINDEX_URL = https://pkgs.example.com/simple\n"
+        ));
+        assert!(index_config_is_custom(
+            "global.extra-index-url = https://pkgs.example.com/simple\n"
+        ));
+        assert!(index_config_is_custom(
+            "[global]\nextra-index-url =\n    https://pkgs.example.com/simple\n"
+        ));
+        assert!(index_config_is_custom(
+            "[global]\nindex-url = https://pypi.org/simple\n    https://pkgs.example.com/simple\n"
+        ));
+        assert!(index_config_is_custom(
+            "extra-index-url = [\n  \"https://pkgs.example.com/simple\",\n]\n"
+        ));
+        assert!(index_config_is_custom(
+            "index = [{ name = \"corp\", url = \"https://pkgs.example.com\" }]\n"
+        ));
+        assert!(index_config_is_custom("[global]\nno-index = true\n"));
+        assert!(!index_config_is_custom("index-strategy = \"first-index\"\ntimeout = 60\n"));
+        assert!(!index_config_is_custom(
+            "[global]\nindex-url = https://pypi.org/simple\n# extra-index-url = https://pkgs.example.com\n"
+        ));
+    }
+
+    #[test]
+    fn pipx_index_options() {
+        let rec = |args: &str, spec: &str| {
+            format!(
+                r#"{{"venvs":{{"t":{{"metadata":{{"main_package":{{"package":"t","package_or_url":{spec},"package_version":"1.0","pip_args":{args}}}}}}}}}}}"#
+            )
+        };
+        for args in [
+            r#"["-ihttps://p.example/simple"]"#,
+            r#"["--index-url=https://p.example"]"#,
+            r#"["--no-index"]"#,
+            r#"["-f","./wheels"]"#,
+        ] {
+            assert!(parse_pipx(&rec(args, r#""t""#)).unwrap()[0].unsure_index.is_some(), "{args}");
+        }
+        for spec in [r#""""#, r#""  ""#, r#""t --index-url https://p.example""#] {
+            assert!(parse_pipx(&rec("[]", spec)).unwrap()[0].unsure_index.is_some(), "{spec}");
+        }
+        let plain = &parse_pipx(&rec("[]", r#""t""#)).unwrap()[0];
+        assert!(plain.unsure_index.is_none() && plain.non_index.is_none());
     }
 }

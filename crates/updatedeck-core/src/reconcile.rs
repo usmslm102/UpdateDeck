@@ -34,6 +34,17 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> Vec<AppRow> {
             obs.push((o, r));
         }
     }
+    // A fixed order before anything else, so indices, unions and every
+    // tie-break below are the same whatever order reports arrived in.
+    obs.sort_by(|(a, _), (b, _)| {
+        (a.source, &a.native_id, &a.name, &a.installed_version, &a.location).cmp(&(
+            b.source,
+            &b.native_id,
+            &b.name,
+            &b.installed_version,
+            &b.location,
+        ))
+    });
 
     // --- 1. Confirmed matching via shared identity keys (union-find).
     let mut uf = UnionFind::new(obs.iter().map(|(o, _)| o.source).collect());
@@ -81,6 +92,10 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> Vec<AppRow> {
     for (i, rs) in merge_reason {
         reasons_by_root.entry(uf.find(i)).or_default().extend(rs);
     }
+    for rs in reasons_by_root.values_mut() {
+        rs.sort();
+        rs.dedup();
+    }
 
     let failed_checkers: Vec<&SourceReport> = input
         .reports
@@ -106,14 +121,18 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> Vec<AppRow> {
             by_name.entry(n).or_default().push(i);
         }
     }
+    // At most this many similar names are listed per row, so a name shared
+    // by thousands of rows stays cheap.
+    const MAX_SIMILAR: usize = 10;
     for idxs in by_name.values().filter(|v| v.len() > 1) {
-        let labels: Vec<String> = idxs.iter().map(|&i| row_label(&rows[i])).collect();
-        for (pos, &i) in idxs.iter().enumerate() {
+        let mut labels: Vec<(String, usize)> = idxs.iter().map(|&i| (row_label(&rows[i]), i)).collect();
+        labels.sort();
+        for &i in idxs {
             rows[i].similar_names = labels
                 .iter()
-                .enumerate()
-                .filter(|(p, _)| *p != pos)
-                .map(|(_, l)| l.clone())
+                .filter(|(_, j)| *j != i)
+                .take(MAX_SIMILAR)
+                .map(|(l, _)| l.clone())
                 .collect();
         }
     }
@@ -730,6 +749,46 @@ mod tests {
             &[],
         );
         assert_eq!(rows.len(), 2);
+    }
+
+    #[test]
+    fn ambiguous_joins_come_out_the_same_in_every_report_order() {
+        let ob = |source: SourceId, id: &str, keys: &[&str]| {
+            let mut o = Observation::new(source, id, id);
+            for k in keys {
+                o.identity.push(IdentityKey::BundleId((*k).into()));
+            }
+            o.check = CheckResult::Current { available: None };
+            o
+        };
+        // {X1, Y} and {X2, Z} can't join (both hold an app bundle); W shares
+        // a key with Y and Z, so it could join either group.
+        let reports = [
+            report(
+                SourceId::MacAppBundles,
+                vec![
+                    ob(SourceId::MacAppBundles, "x1", &["k1"]),
+                    ob(SourceId::MacAppBundles, "x2", &["k2"]),
+                ],
+                fresh(),
+            ),
+            report(SourceId::Homebrew, vec![ob(SourceId::Homebrew, "y", &["k1", "k3"])], fresh()),
+            report(
+                SourceId::HomebrewCatalog,
+                vec![ob(SourceId::HomebrewCatalog, "z", &["k2", "k3"])],
+                fresh(),
+            ),
+            report(SourceId::VendorFeeds, vec![ob(SourceId::VendorFeeds, "w", &["k3"])], fresh()),
+        ];
+        let first = format!("{:?}", run(&reports, &[]));
+        // All 24 orders.
+        for n in 0..256usize {
+            let order = [n & 3, (n >> 2) & 3, (n >> 4) & 3, (n >> 6) & 3];
+            if (0..4).all(|i| order.contains(&i)) {
+                let shuffled: Vec<SourceReport> = order.iter().map(|&i| reports[i].clone()).collect();
+                assert_eq!(format!("{:?}", run(&shuffled, &[])), first, "{order:?}");
+            }
+        }
     }
 
     #[test]

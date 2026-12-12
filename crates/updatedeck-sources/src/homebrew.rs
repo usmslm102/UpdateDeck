@@ -49,8 +49,10 @@ pub struct Formula {
     pub revision: u64,
     #[serde(default)]
     pub installed: Vec<FormulaInstall>,
+    /// Homebrew's verdict. Missing means Homebrew didn't say: the versions
+    /// are compared instead, and "up to date" is never assumed.
     #[serde(default)]
-    pub outdated: bool,
+    pub outdated: Option<bool>,
     #[serde(default)]
     pub pinned: bool,
     #[serde(default)]
@@ -173,15 +175,25 @@ pub fn formula_observation(f: &Formula) -> Observation {
         (Some(_), None) => CheckResult::Unknown {
             reason: "Homebrew lists this formula but no installed version.".into(),
         },
-        (Some(a), Some(_)) if f.outdated => CheckResult::Outdated {
-            available: a.clone(),
-            security: None,
-        },
-        (Some(a), Some(_)) => CheckResult::Current {
-            available: Some(a.clone()),
-        },
+        (Some(a), Some(i)) => {
+            let outdated = f
+                .outdated
+                .or_else(|| version::compare(VersionScheme::HomebrewFormula, i, a).map(|o| o == std::cmp::Ordering::Less));
+            match outdated {
+                Some(true) => CheckResult::Outdated {
+                    available: a.clone(),
+                    security: None,
+                },
+                Some(false) => CheckResult::Current {
+                    available: Some(a.clone()),
+                },
+                None => CheckResult::Unknown {
+                    reason: format!("Homebrew didn't say whether {i} is outdated, and it can't be compared with {a}."),
+                },
+            }
+        }
     };
-    if f.outdated {
+    if matches!(o.check, CheckResult::Outdated { .. }) {
         o.action = Some(if f.pinned {
             o.notes
                 .push("Pinned in Homebrew: `brew upgrade` skips it until you unpin it.".into());
@@ -621,6 +633,25 @@ mod tests {
             c.app_target(Path::new("/Applications")),
             Some(PathBuf::from("/Applications/Renamed.app"))
         );
+    }
+
+    #[test]
+    fn a_missing_verdict_is_not_up_to_date() {
+        let f = |extra: &str| -> Formula {
+            serde_json::from_str(&format!(
+                r#"{{"name":"x","full_name":"x","versions":{{"stable":"2.0"}},"installed":[{{"version":"1.0"}}]{extra}}}"#
+            ))
+            .unwrap()
+        };
+        assert!(matches!(formula_observation(&f("")).check, CheckResult::Outdated { .. }));
+        assert!(matches!(
+            formula_observation(&f(r#","outdated":false"#)).check,
+            CheckResult::Current { .. }
+        ));
+        let same: Formula =
+            serde_json::from_str(r#"{"name":"x","full_name":"x","versions":{"stable":"1.0"},"installed":[{"version":"1.0"}]}"#)
+                .unwrap();
+        assert!(matches!(formula_observation(&same).check, CheckResult::Current { .. }));
     }
 
     #[test]

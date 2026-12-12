@@ -32,6 +32,12 @@ pub fn url_has_secrets(url: &str) -> bool {
 }
 
 /// Free text with every `scheme://…` URL in it passed through [`url`].
+///
+/// A URL is taken to run to the next whitespace (or `"`, `<`, `>`, a
+/// backtick), which can only make it longer than the real one, never
+/// shorter, so nothing after a `?` survives. Trailing punctuation (`)`,
+/// `.`, `,` and the like) is kept after the redacted URL so sentences still
+/// read.
 pub fn text(s: &str) -> String {
     if !s.contains("://") {
         return s.to_string();
@@ -46,16 +52,53 @@ pub fn text(s: &str) -> String {
             .take_while(|(_, c)| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
             .last()
             .map_or(i, |(j, _)| j);
-        // The URL runs to the next space, quote or bracket.
         let end = rest[i..]
-            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`' | ')' | ']' | '}'))
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '<' | '>' | '`'))
             .map_or(rest.len(), |j| i + j);
+        let token = &rest[start..end];
+        let body = token.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '\'']);
         out.push_str(&rest[..start]);
-        out.push_str(&url(&rest[start..end]));
+        out.push_str(&url(body));
+        out.push_str(&token[body.len()..]);
         rest = &rest[end..];
     }
     out.push_str(rest);
     out
+}
+
+/// Hosts whose links UpdateDeck builds itself, with harmless queries
+/// (`?uo=4`, `?package=…`). Any other link loses its query.
+const QUERY_LINK_HOSTS: &[&str] = &["apps.apple.com", "ubuntu.com"];
+
+/// A link's URL as it may be shown and saved: `None` when it carries a user
+/// part, without its query unless it is one of [`QUERY_LINK_HOSTS`].
+fn link_url(u: &str) -> Option<String> {
+    let i = u.find("://")?;
+    let rest = &u[i + 3..];
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') {
+        return None;
+    }
+    if !rest.contains(['?', '#']) {
+        return Some(u.to_string());
+    }
+    let host = authority.split(':').next().unwrap_or("").to_ascii_lowercase();
+    Some(if QUERY_LINK_HOSTS.contains(&host.as_str()) {
+        u.to_string()
+    } else {
+        url(u)
+    })
+}
+
+fn clean_links(links: &mut Vec<crate::model::Link>) {
+    links.retain_mut(|l| match link_url(&l.url) {
+        Some(u) => {
+            l.url = u;
+            true
+        }
+        // Links without `://` (system settings panes) are kept as they are.
+        None => !l.url.contains("://"),
+    });
 }
 
 fn in_place(s: &mut String) {
@@ -65,29 +108,31 @@ fn in_place(s: &mut String) {
 }
 
 impl Observation {
-    /// Redacts URLs in this observation's text, and drops links that carry a
-    /// user part (a link with a query keeps it: store and release pages use
-    /// harmless ones, and adapters leave out links whose query may be a
-    /// credential).
+    /// Redacts URLs in this observation's text, drops links that carry a
+    /// user part and removes link queries (except on the few hosts whose
+    /// links UpdateDeck builds itself).
     pub fn redact(&mut self) {
-        if let CheckResult::Unknown { reason } = &mut self.check {
-            in_place(reason);
+        match &mut self.check {
+            CheckResult::Unknown { reason } => in_place(reason),
+            CheckResult::Outdated { security: Some(sec), .. } => {
+                in_place(&mut sec.reason);
+                clean_links(&mut sec.advisories);
+            }
+            _ => {}
         }
         self.notes.iter_mut().for_each(in_place);
-        self.links.retain(|l| !has_user_part(&l.url));
+        clean_links(&mut self.links);
         if let Some(a) = &mut self.action {
             in_place(&mut a.label);
-            if a.url.as_ref().is_some_and(|l| has_user_part(&l.url)) {
-                a.url = None;
+            if let Some(l) = &mut a.url {
+                match link_url(&l.url) {
+                    Some(u) => l.url = u,
+                    None if !l.url.contains("://") => {}
+                    None => a.url = None,
+                }
             }
         }
     }
-}
-
-fn has_user_part(url: &str) -> bool {
-    url.find("://")
-        .and_then(|i| url[i + 3..].split(['/', '?', '#']).next())
-        .is_some_and(|a| a.contains('@'))
 }
 
 impl SourceReport {
@@ -112,12 +157,20 @@ mod tests {
     fn urls_in_text() {
         assert_eq!(
             text("npm error 401 GET https://user:tok3n@npm.example.com/pkg?auth=abc: Unauthorized"),
-            "npm error 401 GET https://npm.example.com/pkg Unauthorized"
+            "npm error 401 GET https://npm.example.com/pkg: Unauthorized"
         );
         assert_eq!(
-            text("from git+https://x:y@git.example.com/a.git#egg=a and (https://e.com/f?sig=1)"),
-            "from git+https://git.example.com/a.git and (https://e.com/f)"
+            text("from git+https://x:y@git.example.com/a.git#egg=a and (https://e.com/f?sig=1)."),
+            "from git+https://git.example.com/a.git and (https://e.com/f)."
         );
+        // Punctuation inside a URL doesn't end it early.
+        assert_eq!(
+            text("feed https://[2001:db8::1]:8443/f.xml?token=s3cret!"),
+            "feed https://[2001:db8::1]:8443/f.xml!"
+        );
+        assert_eq!(text("at https://h/a(1)/feed?key=s3cret)"), "at https://h/a(1)/feed)");
+        assert_eq!(text("at https://h/it's?key=s3cret"), "at https://h/it's");
+        assert_eq!(text("at 'https://u:p@h/x?k=s3cret'"), "at 'https://h/x'");
         assert_eq!(text("no urls here: a@b c?d"), "no urls here: a@b c?d");
         assert_eq!(text("ends with ://"), "ends with ://");
         assert_eq!(text("://x@y?z"), "://y");
@@ -135,6 +188,14 @@ mod tests {
         o.notes.push("Feed https://h/f.xml?key=s3cret".into());
         o.links.push(Link::new("Feed", "https://me:s3cret@h/f.xml"));
         o.links.push(Link::new("Store", "https://apps.apple.com/app/id1?uo=4"));
+        o.links.push(Link::new(
+            "Release notes",
+            "https://cdn.example.com/notes.html?X-Amz-Signature=s3cret",
+        ));
+        o.links.push(Link::new(
+            "Settings",
+            "x-apple.systempreferences:com.apple.Software-Update-Settings.extension",
+        ));
         let mut r = SourceReport::failed(
             SourceId::NpmGlobal,
             SourceStatus::Failed {
@@ -147,6 +208,14 @@ mod tests {
         r.redact();
         let json = serde_json::to_string(&r).unwrap();
         assert!(!json.contains("s3cret"), "{json}");
-        assert_eq!(r.observations[0].links.len(), 1);
+        let links: Vec<&str> = r.observations[0].links.iter().map(|l| l.url.as_str()).collect();
+        assert_eq!(
+            links,
+            [
+                "https://apps.apple.com/app/id1?uo=4",
+                "https://cdn.example.com/notes.html",
+                "x-apple.systempreferences:com.apple.Software-Update-Settings.extension"
+            ]
+        );
     }
 }

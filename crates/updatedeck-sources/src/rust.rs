@@ -85,9 +85,19 @@ pub fn parse_crates2(json: &str) -> Result<Vec<InstalledCrate>, String> {
     Ok(out)
 }
 
-/// crates.io sparse index path for a crate name.
+/// Whether `name` is a valid crates.io crate name: ASCII letters, digits,
+/// `-` and `_`, starting with a letter, at most 64 characters.
+pub fn is_crate_name(name: &str) -> bool {
+    name.len() <= 64
+        && name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// crates.io sparse index path for a crate name. Only for names that pass
+/// [`is_crate_name`].
 pub fn sparse_index_url(name: &str) -> String {
-    let n = name.to_lowercase();
+    debug_assert!(is_crate_name(name));
+    let n = name.to_ascii_lowercase();
     let prefix = match n.len() {
         1 => "1".to_string(),
         2 => "2".to_string(),
@@ -110,7 +120,7 @@ pub fn newest_in_index(index: &str, include_prerelease: bool) -> Option<String> 
     index
         .lines()
         .filter_map(|l| serde_json::from_str::<IndexLine>(l).ok())
-        .filter(|l| !l.yanked && (include_prerelease || !l.vers.contains('-')))
+        .filter(|l| !l.yanked && (include_prerelease || !version::is_prerelease(VersionScheme::SemVer, &l.vers)))
         .map(|l| l.vers)
         // Cargo versions are SemVer; ones that don't parse are skipped.
         .filter(|v| version::compare(VersionScheme::SemVer, v, v).is_some())
@@ -178,7 +188,7 @@ impl SourceAdapter for CargoInstall {
             .map(|h| h.join(".crates2.json"))
             .filter(|p| p.is_file())
             .ok_or_else(|| AdapterError::Unavailable("no crates installed with cargo install".into()))?;
-        let text = std::fs::read_to_string(&path).map_err(|e| AdapterError::Failed(e.to_string()))?;
+        let text = crate::util::read_small(&path, 16 * 1024 * 1024).map_err(|e| AdapterError::Failed(e.to_string()))?;
         if text.trim().is_empty() {
             return Err(AdapterError::Unavailable("no crates installed with cargo install".into()));
         }
@@ -190,8 +200,11 @@ impl SourceAdapter for CargoInstall {
                 if c.source != CrateSource::CratesIo {
                     return Ok(None);
                 }
+                if !is_crate_name(&c.name) {
+                    return Err("Its name in cargo's install record isn't a valid crate name, so it wasn't looked up.".into());
+                }
                 http.get_text(&sparse_index_url(&c.name), 16 * 1024 * 1024)
-                    .map(|f| newest_in_index(&f.body, c.version.contains('-')))
+                    .map(|f| newest_in_index(&f.body, version::is_prerelease(VersionScheme::SemVer, &c.version)))
                     .map_err(|e| format!("crates.io couldn't be reached: {e}."))
             })
         } else {
@@ -223,6 +236,8 @@ pub struct RustupLine {
     pub installed: Option<String>,
     /// `Some` when an update is available.
     pub available: Option<String>,
+    /// rustup said "update available" (even if the new version is missing).
+    pub update: bool,
 }
 
 /// Parse `rustup check`. Both casings rustup has used are accepted:
@@ -241,12 +256,14 @@ pub fn parse_rustup_check(text: &str) -> Vec<RustupLine> {
                     name: name.trim().to_string(),
                     installed: first_version(from),
                     available: first_version(to),
+                    update: true,
                 })
             } else if status.starts_with("up to date") {
                 Some(RustupLine {
                     name: name.trim().to_string(),
                     installed: first_version(versions),
                     available: None,
+                    update: false,
                 })
             } else {
                 None
@@ -269,12 +286,15 @@ pub fn rustup_observation(l: &RustupLine) -> Observation {
         if is_self { "Toolchain manager" } else { "Rust toolchain" },
     );
     let channel = l.name.split('-').next().unwrap_or(&l.name).to_string();
-    o.check = match &l.available {
-        Some(v) => CheckResult::Outdated {
+    o.check = match (&l.available, l.update) {
+        (Some(v), _) => CheckResult::Outdated {
             available: v.clone(),
             security: None,
         },
-        None => CheckResult::Current {
+        (None, true) => CheckResult::Unknown {
+            reason: "rustup said an update is available but didn't say which version.".into(),
+        },
+        (None, false) => CheckResult::Current {
             available: l.installed.clone(),
         },
     };
@@ -282,6 +302,7 @@ pub fn rustup_observation(l: &RustupLine) -> Observation {
         (Some(_), true) => NextAction::new(ActionKind::PackageManager, "Update rustup").command("rustup self update"),
         (Some(_), false) => NextAction::new(ActionKind::PackageManager, "Update the toolchain")
             .safe_command(&[&channel], format!("rustup update {channel}")),
+        (None, _) if l.update => NextAction::new(ActionKind::Manual, "Run `rustup check` to see what's new"),
         (None, _) => NextAction::none(),
     });
     if !is_self {
@@ -401,6 +422,20 @@ mod tests {
         );
         assert_eq!(o.action.unwrap().command.as_deref(), Some("cargo install ripgrep"));
         assert_eq!(o.area, Area::Developer);
+        // Build metadata with a hyphen is still a stable release.
+        let built = "{\"vers\":\"1.0.0\"}\n{\"vers\":\"1.1.0+build-4\"}\n{\"vers\":\"1.2.0-beta.1\"}\n";
+        assert_eq!(newest_in_index(built, false).as_deref(), Some("1.1.0+build-4"));
+        for bad in ["", "é", "1abc", "a/b", "a..b", "-x"] {
+            assert!(!is_crate_name(bad), "{bad}");
+        }
+        assert!(is_crate_name("serde_json") && is_crate_name("cargo-audit"));
+    }
+
+    #[test]
+    fn rustup_update_without_a_version_is_not_current() {
+        let l = parse_rustup_check("stable-aarch64-apple-darwin - update available: 1.99.0 (abc) -> \n");
+        assert_eq!(l.len(), 1);
+        assert!(matches!(rustup_observation(&l[0]).check, CheckResult::Unknown { .. }));
     }
 
     #[test]

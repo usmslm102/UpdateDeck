@@ -387,7 +387,25 @@ fn base_observation(c: &Candidate) -> Observation {
     if let Some(id) = &c.info.bundle_id {
         o.identity.push(IdentityKey::BundleId(id.to_lowercase()));
     }
+    // Set whether or not the feed can be read: a stable catalog must never
+    // decide for an app that follows its own beta or non-default channel,
+    // even when feed checks are off or the feed's provider isn't supported.
+    if let FeedKind::Electron(cfg) = &c.feed {
+        o.own_channel_only =
+            electron_on_prerelease(c.info.short_version.as_deref()) || electron_other_channel(cfg.channel.as_deref());
+    }
     o
+}
+
+/// electron-updater follows pre-releases only when the running version is
+/// itself a pre-release.
+fn electron_on_prerelease(installed: Option<&str>) -> bool {
+    installed.is_some_and(|v| v.contains('-'))
+}
+
+/// A channel other than the default one (`latest`, or `stable`).
+fn electron_other_channel(channel: Option<&str>) -> bool {
+    channel.is_some_and(|ch| !matches!(ch.to_ascii_lowercase().as_str(), "latest" | "stable"))
 }
 
 fn check_candidate(c: &Candidate, http: &Http, os_version: Option<&str>) -> Observation {
@@ -444,15 +462,7 @@ fn check_candidate(c: &Candidate, http: &Http, os_version: Option<&str>) -> Obse
                             format!("https://github.com/{owner}/{repo}/releases"),
                         ));
                     }
-                    // electron-updater follows pre-releases only when the
-                    // running version is itself a pre-release.
-                    let on_prerelease = installed.is_some_and(|v| v.contains('-'));
-                    let other_channel = cfg
-                        .channel
-                        .as_deref()
-                        .is_some_and(|ch| !matches!(ch.to_ascii_lowercase().as_str(), "latest" | "stable"));
-                    o.own_channel_only = on_prerelease || other_channel;
-                    if on_prerelease {
+                    if electron_on_prerelease(installed) {
                         o.check = CheckResult::Unknown {
                             reason: "This copy follows a pre-release channel; UpdateDeck only checks stable releases so far."
                                 .into(),
@@ -687,6 +697,27 @@ mod tests {
                 .feed
                 .is_err()
         );
+    }
+
+    #[test]
+    fn channel_protection_does_not_need_a_readable_feed() {
+        let candidate = |yml: &str, short: &str| Candidate {
+            path: PathBuf::from("/Applications/Example.app"),
+            info: bundle(short, "1"),
+            feed: FeedKind::Electron(parse_app_update_yml(yml)),
+        };
+        // Unsupported provider, beta channel.
+        assert!(base_observation(&candidate("provider: s3\nbucket: x\nchannel: beta\n", "1.0.0")).own_channel_only);
+        // Private GitHub repository, pre-release installed.
+        assert!(
+            base_observation(&candidate(
+                "provider: github\nowner: a\nrepo: b\nprivate: true\n",
+                "2.0.0-beta.3"
+            ))
+            .own_channel_only
+        );
+        // The default channel, stable version.
+        assert!(!base_observation(&candidate("provider: github\nowner: a\nrepo: b\n", "2.0.0")).own_channel_only);
     }
 
     #[test]

@@ -198,6 +198,27 @@ pub fn parse_outdated(json: &str) -> Result<Outdated, String> {
     Ok(out)
 }
 
+/// `npm view <name>@latest version --json`: the version as a JSON string,
+/// or an error object.
+pub fn parse_npm_view(stdout: &str, code: Option<i32>) -> Result<String, String> {
+    let v: Value = serde_json::from_str(stdout.trim()).map_err(|_| match code {
+        Some(0) => "unexpected output".to_string(),
+        _ => "the registry didn't answer".to_string(),
+    })?;
+    if let Some(err) = v.get("error") {
+        let summary = err
+            .get("summary")
+            .and_then(Value::as_str)
+            .or_else(|| err.get("code").and_then(Value::as_str))
+            .unwrap_or("the registry didn't answer");
+        return Err(updatedeck_core::redact::text(summary.lines().next().unwrap_or("")));
+    }
+    match (code, v.as_str().map(str::trim)) {
+        (Some(0), Some(ver)) if !ver.is_empty() => Ok(ver.to_string()),
+        _ => Err("the registry's answer had no version".into()),
+    }
+}
+
 /// An error line from npm or pnpm on stderr (`npm ERR!`, `npm error`,
 /// `ERR_PNPM_…`), as opposed to warnings and notices.
 fn reports_error(stderr: &str) -> Option<&str> {
@@ -342,27 +363,75 @@ impl SourceAdapter for NpmGlobal {
             {
                 continue; // Same global folder as an install already listed.
             }
-            let outdated = if !self.online {
+            let mut outdated = if !self.online {
                 Err(DEV_OFFLINE.to_string())
             } else {
                 let deadline = (Instant::now() + Duration::from_secs(30)).min(ctx.deadline);
                 let out = npm(&["outdated", "-g", "--json"], deadline)?;
                 outdated_from_run(&out.stdout, &out.stderr, out.code).map_err(|e| format!("npm couldn't check the registry: {e}"))
             };
+            // `npm outdated` silently skips packages the registry answers
+            // 404, 403 or ETARGET for, so "not listed" isn't evidence of
+            // "up to date". Each package it left out is asked for directly.
+            let mut failed: BTreeMap<String, String> = BTreeMap::new();
+            if let Ok(map) = &mut outdated {
+                let unlisted: Vec<&GlobalPackage> = packages
+                    .iter()
+                    .filter(|p| p.non_registry.is_none() && p.version.is_some() && !map.contains_key(&p.name))
+                    .collect();
+                if !unlisted.is_empty() {
+                    ctx.progress(format!("Confirming {} packages with the registry…", unlisted.len()));
+                }
+                let answers = crate::net::map_parallel(&unlisted, 4, ctx, |p| {
+                    if !is_npm_name(&p.name) {
+                        return Err("its name isn't a valid npm package name, so it wasn't looked up".to_string());
+                    }
+                    let deadline = (Instant::now() + Duration::from_secs(20)).min(ctx.deadline);
+                    let spec = format!("{}@latest", p.name);
+                    let out = npm(&["view", &spec, "version", "--json"], deadline).map_err(|e| e.to_string())?;
+                    parse_npm_view(&out.stdout, out.code)
+                });
+                for (p, answer) in unlisted.iter().zip(answers) {
+                    match answer {
+                        Some(Ok(latest)) => {
+                            map.insert(p.name.clone(), Some(latest));
+                        }
+                        Some(Err(e)) => {
+                            failed.insert(p.name.clone(), format!("npm couldn't look it up in the registry: {e}"));
+                        }
+                        None => {
+                            failed.insert(p.name.clone(), "Not checked before the scan stopped.".into());
+                        }
+                    }
+                }
+            }
             let hint = inst.activate_hint.clone();
             let upgrade = |name: &str| match &hint {
                 Some(h) => format!("{h} && npm install -g {name}@latest"),
                 None => format!("npm install -g {name}@latest"),
             };
+            let (checked, unchecked): (Vec<GlobalPackage>, Vec<GlobalPackage>) =
+                packages.into_iter().partition(|p| !failed.contains_key(&p.name));
             observations.extend(package_observations(
                 SourceId::NpmGlobal,
                 &inst.label,
-                &packages,
+                &checked,
                 outdated.as_ref().map_err(String::as_str),
                 &upgrade,
                 "npm package",
                 true,
             ));
+            for p in &unchecked {
+                observations.extend(package_observations(
+                    SourceId::NpmGlobal,
+                    &inst.label,
+                    std::slice::from_ref(p),
+                    Err(failed[&p.name].as_str()),
+                    &upgrade,
+                    "npm package",
+                    true,
+                ));
+            }
         }
         notes.insert(
             0,
@@ -510,17 +579,43 @@ fn bun_global_dir() -> Option<PathBuf> {
 }
 
 /// Bun's global folder → packages with their installed versions.
+/// Whether `name` is a plausible npm package name (`name` or
+/// `@scope/name`): URL-safe ASCII, no path tricks. Names that fail are
+/// neither looked up nor used as paths.
+pub fn is_npm_name(name: &str) -> bool {
+    let part = |p: &str| {
+        !p.is_empty()
+            && !p.starts_with(['.', '_', '-'])
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '~'))
+    };
+    name.len() <= 214
+        && match name.strip_prefix('@') {
+            Some(scoped) => scoped.split_once('/').is_some_and(|(s, n)| part(s) && part(n)),
+            None => part(name),
+        }
+}
+
 pub fn bun_packages(global: &Path) -> Option<Vec<GlobalPackage>> {
-    let manifest: PackageJson = serde_json::from_slice(&std::fs::read(global.join("package.json")).ok()?).ok()?;
+    let manifest: PackageJson =
+        serde_json::from_slice(&crate::util::read_small_bytes(&global.join("package.json"), 4 * 1024 * 1024).ok()?).ok()?;
     Some(
         manifest
             .dependencies
             .iter()
             .map(|(name, spec)| {
-                let installed = std::fs::read(global.join("node_modules").join(name).join("package.json"))
-                    .ok()
-                    .and_then(|b| serde_json::from_slice::<PackageJson>(&b).ok())
-                    .and_then(|p| p.version);
+                if !is_npm_name(name) {
+                    return GlobalPackage {
+                        name: name.clone(),
+                        version: None,
+                        non_registry: Some("its name isn't a valid npm package name".into()),
+                    };
+                }
+                let installed =
+                    crate::util::read_small_bytes(&global.join("node_modules").join(name).join("package.json"), 4 * 1024 * 1024)
+                        .ok()
+                        .and_then(|b| serde_json::from_slice::<PackageJson>(&b).ok())
+                        .and_then(|p| p.version);
                 let non_registry = (spec.contains(':') && !spec.starts_with("npm:"))
                     .then(|| format!("installed from {}", crate::util::redact_url(spec)));
                 GlobalPackage {
@@ -538,9 +633,15 @@ pub fn bun_packages(global: &Path) -> Option<Vec<GlobalPackage>> {
 /// the environment, `.npmrc` and `bunfig.toml` in the home folder.
 pub fn bun_custom_registries() -> Vec<(Option<String>, String)> {
     let mut found = Vec::new();
-    for var in ["BUN_CONFIG_REGISTRY", "NPM_CONFIG_REGISTRY", "npm_config_registry"] {
-        if std::env::var_os(var).is_some_and(|v| !v.is_empty() && !only_npmjs(&v.to_string_lossy())) {
-            found.push((None, format!("the {var} environment variable")));
+    // BUN_CONFIG_REGISTRY, NPM_CONFIG_REGISTRY, npm_config_@corp:registry…
+    for (var, v) in std::env::vars_os() {
+        let name = var.to_string_lossy().to_ascii_lowercase();
+        if (name.starts_with("npm_config_") || name.starts_with("bun_config_"))
+            && name.ends_with("registry")
+            && !v.is_empty()
+            && !only_npmjs(&v.to_string_lossy())
+        {
+            found.push((None, format!("the {} environment variable", var.to_string_lossy())));
         }
     }
     let Some(home) = home_dir() else { return found };
@@ -550,7 +651,8 @@ pub fn bun_custom_registries() -> Vec<(Option<String>, String)> {
     for f in [home.join(".npmrc"), home.join(".bunfig.toml"), config.join(".bunfig.toml")] {
         match crate::util::read_small(&f, 1024 * 1024) {
             Ok(text) => {
-                for scope in custom_registry_scopes(&text) {
+                let toml = f.extension().is_some_and(|e| e == "toml");
+                for scope in custom_registry_scopes(&text, toml) {
                     found.push((scope, f.display().to_string()));
                 }
             }
@@ -576,30 +678,75 @@ pub fn only_npmjs(value: &str) -> bool {
             .all(|u| crate::util::url_host(u).is_some_and(|h| h == "registry.npmjs.org"))
 }
 
-/// Registry settings in an `.npmrc` or `bunfig.toml` that aren't the public
-/// npm registry: `None` for the default registry, `Some("@scope")` for one
-/// scope.
-pub fn custom_registry_scopes(text: &str) -> Vec<Option<String>> {
+/// Registry settings in an `.npmrc` (`toml == false`) or `bunfig.toml` that
+/// aren't the public npm registry: `None` for the default registry,
+/// `Some("@scope")` for one scope. A `bunfig.toml` that isn't valid TOML
+/// counts as setting the default registry: what it sets is unknown.
+pub fn custom_registry_scopes(text: &str, toml: bool) -> Vec<Option<String>> {
+    if toml {
+        return bunfig_custom_scopes(text);
+    }
     let mut out = Vec::new();
-    let mut section = String::new();
     for l in text.lines() {
         let l = l.trim();
-        if l.starts_with('[') {
-            section = l.trim_matches(['[', ']']).trim().to_string();
+        if l.starts_with(['#', ';']) {
             continue;
         }
         let Some((k, v)) = l.split_once('=') else { continue };
-        let (k, v) = (k.trim().trim_matches('"'), v.trim());
+        let (k, v) = (k.trim().trim_matches(['"', '\'']), v.trim());
         if only_npmjs(v) {
             continue;
         }
-        if k == "registry" && (section.is_empty() || section == "install") {
+        if k == "registry" {
             out.push(None);
         } else if let Some(scope) = k.strip_suffix(":registry").filter(|s| s.starts_with('@')) {
             out.push(Some(scope.to_string()));
-        } else if section == "install.scopes" && !k.is_empty() {
-            let scope = if k.starts_with('@') { k.to_string() } else { format!("@{k}") };
-            out.push(Some(scope));
+        }
+    }
+    out
+}
+
+/// `bunfig.toml`, parsed as TOML, so dotted keys (`install.registry = …`)
+/// and inline tables read the same as sections.
+fn bunfig_custom_scopes(text: &str) -> Vec<Option<String>> {
+    let Ok(root) = toml::from_str::<toml::Table>(text) else {
+        return vec![None];
+    };
+    fn urls(v: &toml::Value, out: &mut Vec<String>) {
+        match v {
+            toml::Value::String(s) => out.push(s.clone()),
+            toml::Value::Array(a) => a.iter().for_each(|x| urls(x, out)),
+            toml::Value::Table(t) => t.values().for_each(|x| urls(x, out)),
+            _ => {}
+        }
+    }
+    let public = |v: &toml::Value| {
+        let mut all = Vec::new();
+        urls(v, &mut all);
+        let addrs: Vec<&String> = all.iter().filter(|s| s.contains("://")).collect();
+        !addrs.is_empty() && addrs.iter().all(|u| only_npmjs(u))
+    };
+    let mut out = Vec::new();
+    let Some(install) = root.get("install") else { return out };
+    let Some(install) = install.as_table() else {
+        return vec![None];
+    };
+    if let Some(r) = install.get("registry")
+        && !public(r)
+    {
+        out.push(None);
+    }
+    if let Some(scopes) = install.get("scopes") {
+        match scopes.as_table() {
+            Some(t) => {
+                for (k, v) in t {
+                    if !public(v) {
+                        let k = k.trim_matches('"');
+                        out.push(Some(if k.starts_with('@') { k.to_string() } else { format!("@{k}") }));
+                    }
+                }
+            }
+            None => out.push(None),
         }
     }
     out
@@ -797,6 +944,18 @@ mod tests {
         // A diagnostic envelope isn't package data.
         assert!(parse_outdated(r#"{"code":"E401","message":"Unable to authenticate"}"#).is_err());
         assert!(parse_outdated(r#"{"x":{"summary":"failed"}}"#).is_err());
+        // `npm view` answers.
+        assert_eq!(parse_npm_view("\"1.2.3\"\n", Some(0)), Ok("1.2.3".into()));
+        let e = parse_npm_view(
+            r#"{"error":{"code":"E404","summary":"Not Found - GET https://u:t0k@registry.example.com/x - Not found"}}"#,
+            Some(1),
+        )
+        .unwrap_err();
+        assert!(e.contains("Not Found") && !e.contains("t0k"), "{e}");
+        assert!(parse_npm_view("", Some(1)).is_err());
+        assert!(parse_npm_view("\"\"", Some(0)).is_err());
+        assert!(parse_npm_view("\"1.0.0\"", Some(1)).is_err());
+        assert!(parse_npm_view("[\"1.0.0\"]", Some(0)).is_err());
         // Unexpected shapes.
         assert!(parse_outdated("[]").is_err());
         assert!(parse_outdated("not json").is_err());
@@ -813,28 +972,63 @@ mod tests {
 
     #[test]
     fn registry_settings() {
-        assert_eq!(custom_registry_scopes("registry=https://npm.example.com/\n"), vec![None]);
         assert_eq!(
-            custom_registry_scopes("@corp:registry=https://npm.example.com/\nregistry=https://registry.npmjs.org/\n"),
+            custom_registry_scopes("registry=https://npm.example.com/\n", false),
+            vec![None]
+        );
+        assert_eq!(
+            custom_registry_scopes(
+                "@corp:registry=https://npm.example.com/\nregistry=https://registry.npmjs.org/\n",
+                false
+            ),
             vec![Some("@corp".to_string())]
         );
         assert_eq!(
             custom_registry_scopes(
-                "[install]\nregistry = \"https://npm.example.com/\"\n[install.scopes]\ncorp = \"https://npm.example.com/\"\n"
+                "[install]\nregistry = \"https://npm.example.com/\"\n[install.scopes]\ncorp = \"https://npm.example.com/\"\n",
+                true
             ),
             vec![None, Some("@corp".to_string())]
         );
-        assert!(custom_registry_scopes("save-exact=true\n").is_empty());
+        assert!(custom_registry_scopes("save-exact=true\n", false).is_empty());
         assert_eq!(
-            custom_registry_scopes("registry=https://registry.npmjs.org.evil.example/\n"),
+            custom_registry_scopes("registry=https://registry.npmjs.org.evil.example/\n", false),
             vec![None],
             "exact host, not a substring"
         );
         assert_eq!(
-            custom_registry_scopes("[install]\nregistry = { url = \"https://npm.example.com/\", token = \"x\" }\n"),
+            custom_registry_scopes(
+                "[install]\nregistry = { url = \"https://npm.example.com/\", token = \"x\" }\n",
+                true
+            ),
             vec![None]
         );
+        // Dotted keys and inline tables are the same settings.
+        assert_eq!(
+            custom_registry_scopes("install.registry = \"https://npm.example.com/\"\n", true),
+            vec![None]
+        );
+        assert_eq!(
+            custom_registry_scopes(
+                "install = { scopes = { corp = { url = \"https://npm.example.com/\" } } }\n",
+                true
+            ),
+            vec![Some("@corp".to_string())]
+        );
+        assert_eq!(
+            custom_registry_scopes("[install\nregistry = 1\n", true),
+            vec![None],
+            "unparseable"
+        );
+        assert!(custom_registry_scopes("[install]\nregistry = \"https://registry.npmjs.org/\"\n", true).is_empty());
+        assert!(custom_registry_scopes("telemetry = false\n", true).is_empty());
         assert!(only_npmjs("\"https://registry.npmjs.org/\""));
+        for ok in ["typescript", "@pnpm/exe", "lodash.merge", "JSONStream"] {
+            assert!(is_npm_name(ok), "{ok}");
+        }
+        for bad in ["", "../x", "@scope", "@/x", "@s/../x", ".hidden", "a/b", "-x", "a b", "é"] {
+            assert!(!is_npm_name(bad), "{bad}");
+        }
     }
 
     #[test]

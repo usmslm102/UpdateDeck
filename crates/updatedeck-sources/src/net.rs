@@ -161,29 +161,97 @@ impl Http {
 
 const MAX_REDIRECTS: usize = 6;
 
-/// The absolute address a `Location` header points to, relative to `base`.
+/// The absolute address a `Location` header points to, relative to `base`
+/// (RFC 3986 section 5.2: query-only and fragment-only references, `.` and
+/// `..` segments).
 pub fn resolve_location(base: &str, location: &str) -> Option<String> {
     let location = location.trim();
     if location.is_empty() || location.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return None;
     }
-    if location.contains("://") {
-        return Some(location.to_string());
+    // An absolute reference: `scheme:` before any `/ ? #`.
+    if let Some(i) = location.find(':')
+        && location[..i]
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+        && location[..i].starts_with(|c: char| c.is_ascii_alphabetic())
+    {
+        let (scheme, rest) = location.split_at(i + 1);
+        return Some(format!("{scheme}{}", with_clean_path(rest)?));
     }
     let scheme_end = base.find("://")? + 3;
     let after = &base[scheme_end..];
     let authority_end = scheme_end + after.find(['/', '?', '#']).unwrap_or(after.len());
     if let Some(rest) = location.strip_prefix("//") {
-        return Some(format!("{}{rest}", &base[..scheme_end]));
+        return Some(format!(
+            "{}{}",
+            &base[..scheme_end - 2],
+            with_clean_path(&format!("//{rest}"))?
+        ));
     }
     let origin = &base[..authority_end];
-    if location.starts_with('/') {
-        return Some(format!("{origin}{location}"));
+    let base_rest = &base[authority_end..];
+    let base_path = base_rest.split(['?', '#']).next().unwrap_or("");
+    let base_path = if base_path.is_empty() { "/" } else { base_path };
+    let (loc_path, loc_tail) = location.split_at(location.find(['?', '#']).unwrap_or(location.len()));
+    let path = if loc_path.is_empty() {
+        // `?query` or `#fragment`: the same resource.
+        if loc_tail.starts_with('#') {
+            let base_query = base_rest.split('#').next().unwrap_or("");
+            return Some(format!("{origin}{base_query}{loc_tail}"));
+        }
+        base_path.to_string()
+    } else if loc_path.starts_with('/') {
+        remove_dot_segments(loc_path)
+    } else {
+        let dir = base_path.rfind('/').map_or("/", |i| &base_path[..=i]);
+        remove_dot_segments(&format!("{dir}{loc_path}"))
+    };
+    Some(format!("{origin}{path}{loc_tail}"))
+}
+
+/// `//authority/path?q` with the path's dot segments removed.
+fn with_clean_path(rest: &str) -> Option<String> {
+    let Some(r) = rest.strip_prefix("//") else {
+        return Some(rest.to_string());
+    };
+    let auth_end = r.find(['/', '?', '#']).unwrap_or(r.len());
+    let (auth, tail) = r.split_at(auth_end);
+    let (path, q) = tail.split_at(tail.find(['?', '#']).unwrap_or(tail.len()));
+    Some(format!(
+        "//{auth}{}{q}",
+        if path.is_empty() {
+            String::new()
+        } else {
+            remove_dot_segments(path)
+        }
+    ))
+}
+
+/// RFC 3986 section 5.2.4, for an absolute path.
+fn remove_dot_segments(path: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    let segments: Vec<&str> = path.split('/').skip(1).collect();
+    let last = segments.len().saturating_sub(1);
+    let mut trailing_slash = false;
+    for (i, seg) in segments.iter().enumerate() {
+        match *seg {
+            "." => trailing_slash = i == last,
+            ".." => {
+                out.pop();
+                trailing_slash = i == last;
+            }
+            s => {
+                out.push(s);
+                trailing_slash = false;
+            }
+        }
     }
-    // Relative to the current path's folder.
-    let path = base[authority_end..].split(['?', '#']).next().unwrap_or("");
-    let dir = path.rfind('/').map_or("/", |i| &path[..=i]);
-    Some(format!("{origin}{dir}{location}"))
+    let mut p = format!("/{}", out.join("/"));
+    if trailing_slash && !p.ends_with('/') {
+        p.push('/');
+    }
+    p
 }
 
 /// Result of a conditional GET.
@@ -457,6 +525,30 @@ mod tests {
             Some("https://cdn.example.com/x")
         );
         assert_eq!(resolve_location(base, "https://a b"), None);
+        // Query-only stays on the same resource; dot segments resolve.
+        let feed = "https://h.example/a/b/feed.xml?old=1";
+        assert_eq!(
+            resolve_location(feed, "?sig=2").as_deref(),
+            Some("https://h.example/a/b/feed.xml?sig=2")
+        );
+        assert_eq!(
+            resolve_location(feed, "../c/f.xml").as_deref(),
+            Some("https://h.example/a/c/f.xml")
+        );
+        assert_eq!(
+            resolve_location(feed, "./f.xml?x=1").as_deref(),
+            Some("https://h.example/a/b/f.xml?x=1")
+        );
+        assert_eq!(resolve_location(feed, "/x/../../y").as_deref(), Some("https://h.example/y"));
+        assert_eq!(resolve_location(feed, "..").as_deref(), Some("https://h.example/a/"));
+        assert_eq!(
+            resolve_location("https://h.example", "f.xml").as_deref(),
+            Some("https://h.example/f.xml")
+        );
+        assert_eq!(
+            resolve_location(feed, "https://cdn.example/p/../q?z").as_deref(),
+            Some("https://cdn.example/q?z")
+        );
         // Each hop is checked: a redirect to a local address is refused.
         assert_eq!(
             check_url(&resolve_location(base, "https://127.0.0.1/admin").unwrap()),

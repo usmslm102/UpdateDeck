@@ -136,7 +136,10 @@ pub fn bundle_observation(path: &Path, info: &BundleInfo) -> Observation {
         o.provenance = Some(Provenance::BuiltInUpdater(how.into()));
         o.notes.push(format!("Has a built-in updater ({how})."));
         if let Some(feed) = &info.sparkle_feed {
-            o.notes.push(format!("Update feed declared by the app: {feed}"));
+            o.notes.push(format!(
+                "Update feed declared by the app: {}",
+                updatedeck_core::redact::url(feed)
+            ));
         }
         o.action = Some(NextAction::new(
             ActionKind::BuiltInUpdater,

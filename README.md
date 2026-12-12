@@ -135,7 +135,7 @@ Package managers answer from their own local catalogs. The checks below contact 
 | Mac App Store | The current listing for each App Store app, by bundle ID, in this Mac's region | Apple's public lookup (`itunes.apple.com/lookup`) |
 | Homebrew's app catalog | The whole public cask catalog as one file (~2 MB compressed), revalidated with its ETag at most every 3 hours. **Nothing about your apps is sent**: matching happens on your Mac | `formulae.brew.sh/api/cask.json` |
 | GitHub releases (built-in list, apps you link) | Where `github.com/<owner>/<repo>/releases/latest` redirects (the newest release's tag); not the rate-limited API, and no download | github.com |
-| Developer packages | The newest version of each global package or toolchain | npm/pnpm (through your own npm config), crates.io's index, the Rust release servers (`rustup check`) |
+| Developer packages | The newest version of each global package or toolchain. Package names go to the registries npm and pnpm are configured to use (as when you run `npm outdated -g`), and crate names to crates.io; packages npm leaves out of `npm outdated` are confirmed one by one with `npm view` | npm/pnpm (through your own npm config), crates.io's index, the Rust release servers (`rustup check`) |
 | Python tools and Bun packages (**off by default**) | The newest version of each uv/pipx tool and Bun global package, by name. These tools can be installed from a private index UpdateDeck can't always detect, so this check is opt-in. Even when it's on, a name is only sent when it plainly came from the public registry: with another registry or index configured (`.npmrc`, `bunfig.toml`, `pip.conf`, `uv.toml`, `UV_CONFIG_FILE`, `PIP_CONFIG_FILE`, or the matching environment variables), an unreadable config file, or an install record UpdateDeck can't read, the package is "Couldn't check" and its name isn't sent | PyPI, the npm registry |
 | WinGet (Windows) | `winget list`, which refreshes WinGet's own catalogs. UpdateDeck never accepts WinGet's source agreements for you. The PowerShell module is loaded with `-ExecutionPolicy Bypass`, for that one process only, so that Windows' default policy doesn't block it; the script it runs is fixed text inside UpdateDeck | WinGet's configured sources |
 
@@ -166,7 +166,7 @@ Every app is in exactly one of four groups:
 The groups follow a few rules:
 
 - **Unknown, stale and failed checks never count as up to date.**
-- **Security labels need evidence.** In v0.1 only APT on Ubuntu provides it: an update is labelled a security update when its candidate version is published in this release's security pocket (`noble-security`, or Ubuntu Pro's `noble-infra-security` / `noble-apps-security`). The label says where Ubuntu publishes the version; the linked Ubuntu CVE tracker and security notices say what it fixes. Other Debian-based systems get no security labels. Homebrew and WinGet don't publish security metadata, so their updates appear under Other updates even if they happen to fix vulnerabilities.
+- **Security labels need evidence.** In v0.1 only APT on Ubuntu provides it: an update is labelled a security update when APT lists its candidate version in this release's security suite (`noble-security`, or Ubuntu Pro's `noble-infra-security` / `noble-apps-security`), the pocket Ubuntu uses for security updates. The label says which suite APT reported, not which vulnerabilities it fixes; the linked Ubuntu CVE tracker and security notices say that. `apt list` doesn't name a suite's publisher, so UpdateDeck doesn't claim the publisher was verified (see Known limitations). Other Debian-based systems get no security labels. Homebrew and WinGet don't publish security metadata, so their updates appear under Other updates even if they happen to fix vulnerabilities.
 - **Evidence levels** are shown in the details panel:
   - *Detected*: found on disk or in the registry.
   - *Matched*: tied to an update source by a confirmed identity.
@@ -330,7 +330,7 @@ A successful build is not proof that a scan works, so this section lists exactly
 | | macOS | Ubuntu | Windows |
 |---|---|---|---|
 | Build (release) | ✅ | ✅ (in a container) | ❌ never built: CI is set up to build it but hasn't run (the repository isn't published yet) |
-| Fixture/unit tests | ✅ 113 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ never run |
+| Fixture/unit tests | ✅ 118 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ never run |
 | Real scan, headless (`scan_report`) | ✅ | ✅ | ❌ |
 | Real scan in the GUI | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
 | 5,000-row smoke test | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |

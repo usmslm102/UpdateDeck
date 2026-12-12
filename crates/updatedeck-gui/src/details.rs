@@ -63,7 +63,7 @@ pub fn render_details(row: &AppRow, now: UnixTime, extra: Option<AnyElement>, cx
 
     let explanation: String = match &row.status {
         RowStatus::SecurityUpdate => {
-            "A newer version is available, published as a security update (see why below). Update this first.".into()
+            "A newer version is available in the channel your system uses for security updates (see why below). Update this first.".into()
         }
         RowStatus::UpdateAvailable => match row.source {
             Some(SourceId::VendorFeeds) => "The app's own update feed offers a newer version.".into(),
@@ -143,7 +143,7 @@ pub fn render_details(row: &AppRow, now: UnixTime, extra: Option<AnyElement>, cx
 
     // --- Security
     let security = row.security.as_ref().map(|sec| {
-        let mut s = section("Why this is a security update", cx).child(div().text_sm().child(sec.reason.clone()));
+        let mut s = section("Why this is labelled a security update", cx).child(div().text_sm().child(sec.reason.clone()));
         for (i, l) in sec.advisories.iter().enumerate() {
             s = s.child(h_flex().child(link_button(("advisory", i), l)));
         }
