@@ -12,7 +12,10 @@
 //! pocket of this very release (`noble-security`, or `noble-infra-security`
 //! / `noble-apps-security` for Ubuntu Pro). That is Ubuntu's own signal; the
 //! label says where the version is published, not which vulnerabilities
-//! affect the installed one (the linked CVE tracker has that).
+//! affect the installed one (the linked CVE tracker has that). `apt list`
+//! names suites, not who publishes them: a third-party repository the
+//! person added could reuse a suite name, so the wording says what APT
+//! reported rather than vouching for Ubuntu.
 //!
 //! Freshness: APT answers from local package lists, refreshed by
 //! `apt update` (or automatically by Ubuntu's daily timer). Lists older than
@@ -157,7 +160,7 @@ pub fn observations(
                 let security_suite = up.suites.iter().find(|s| security_pockets.contains(s));
                 let security = security_suite.map(|s| SecurityEvidence {
                     reason: format!(
-                        "The new version {} is published in Ubuntu's {s} pocket, where Ubuntu publishes security updates for this release. See the CVE tracker for what it fixes.",
+                        "APT lists the new version {} in the {s} suite, the pocket Ubuntu uses for this release's security updates. See the CVE tracker for what it fixes.",
                         up.version
                     ),
                     advisories: vec![

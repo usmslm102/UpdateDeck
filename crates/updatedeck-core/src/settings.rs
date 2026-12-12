@@ -2,7 +2,8 @@
 //! defaults (first launch). A file that exists but can't be read means the
 //! person's choices are unknown, so every online check stays off until
 //! settings are saved again: a damaged file must never turn network
-//! access back on.
+//! access back on. In a file that can be read, a switch it doesn't mention
+//! (one added by a later version, or removed by hand) is off.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 /// (feeds, store listings, registry versions) over HTTPS; UpdateDeck never
 /// downloads an installer and sends no account or machine identifiers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default = "OnlineChecks::none")]
 pub struct OnlineChecks {
     /// Sparkle appcasts and Electron update files declared by installed apps.
     pub app_feeds: bool,
@@ -23,8 +24,16 @@ pub struct OnlineChecks {
     /// below an app's own feed, the App Store and the installing package
     /// manager. Nothing about installed apps is sent.
     pub app_catalog: bool,
-    /// npm, PyPI, crates.io and toolchain servers for developer packages.
+    /// npm, pnpm, crates.io and the Rust release servers for developer
+    /// packages and toolchains. npm and pnpm use the person's own registry
+    /// settings; cargo and rustup ask their public servers.
     pub dev_registries: bool,
+    /// Also look up Python tools (uv, pipx) on PyPI and Bun packages on the
+    /// npm registry by name. Those tools can be installed from private
+    /// indexes UpdateDeck can't always see, so their names could reach a
+    /// public registry: off until the person turns it on. Needs
+    /// `dev_registries`.
+    pub package_names: bool,
     /// WinGet (Windows): `winget list` refreshes WinGet's catalogs from the
     /// network when they are older than a few minutes.
     pub winget: bool,
@@ -37,6 +46,7 @@ impl Default for OnlineChecks {
             app_store: true,
             app_catalog: true,
             dev_registries: true,
+            package_names: false,
             winget: true,
         }
     }
@@ -50,6 +60,7 @@ impl OnlineChecks {
             app_store: false,
             app_catalog: false,
             dev_registries: false,
+            package_names: false,
             winget: false,
         }
     }
@@ -58,6 +69,8 @@ impl OnlineChecks {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Settings {
+    /// A file without this section turns every online check off.
+    #[serde(default = "OnlineChecks::none")]
     pub online: OnlineChecks,
     /// The one-time notice about online checks has been dismissed.
     pub online_notice_seen: bool,
@@ -85,8 +98,9 @@ pub fn load(path: &Path) -> (Settings, Option<String>) {
     }
 }
 
-/// Defaults with every online check off.
-fn fail_closed() -> Settings {
+/// Defaults with every online check off: for a damaged settings file, or
+/// when there is nowhere to keep settings.
+pub fn fail_closed() -> Settings {
     Settings {
         online: OnlineChecks::none(),
         online_notice_seen: true,
@@ -106,9 +120,13 @@ mod tests {
     #[test]
     fn defaults_and_partial_files() {
         assert!(Settings::default().online.app_feeds);
-        let s: Settings = serde_json::from_str(r#"{"online":{"app_store":false}}"#).unwrap();
-        assert!(s.online.app_feeds && !s.online.app_store && s.online.dev_registries);
+        assert!(!Settings::default().online.package_names);
+        // A switch the file doesn't mention is off.
+        let s: Settings = serde_json::from_str(r#"{"online":{"app_feeds":true}}"#).unwrap();
+        assert!(s.online.app_feeds && !s.online.app_store && !s.online.dev_registries && !s.online.winget);
         assert!(!s.online_notice_seen);
+        let s: Settings = serde_json::from_str(r#"{"github_repos":{}}"#).unwrap();
+        assert_eq!(s.online, OnlineChecks::none());
     }
 
     #[test]

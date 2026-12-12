@@ -21,7 +21,7 @@ use updatedeck_core::model::*;
 use updatedeck_core::process::Cmd;
 
 use crate::net::Http;
-use crate::util::{DEV_OFFLINE, dev_observation, find_program, home_dir, registry_check, tool_path};
+use crate::util::{DEV_OFFLINE, NAMES_OFF, dev_observation, find_program, home_dir, registry_check, tool_path};
 
 // ------------------------------------------------------------------ npm
 
@@ -39,6 +39,11 @@ pub struct NodeInstall {
 }
 
 fn install_at(prefix: &Path, label: String, activate_hint: Option<String>) -> Option<NodeInstall> {
+    // A relative prefix (say, from `NVM_DIR`) would resolve against the
+    // working directory: never run a `node` found that way.
+    if !prefix.is_absolute() {
+        return None;
+    }
     let (node, mut npm_cli, bin_dir) = if cfg!(windows) {
         (
             prefix.join("node.exe"),
@@ -91,6 +96,7 @@ pub fn node_installs() -> Vec<NodeInstall> {
     if let Some(home) = home_dir() {
         let nvm = std::env::var_os("NVM_DIR")
             .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
             .unwrap_or_else(|| home.join(".nvm"));
         for (root, manager) in [
             (nvm.join("versions/node"), "nvm"),
@@ -172,16 +178,33 @@ pub fn parse_outdated(json: &str) -> Result<Outdated, String> {
             .and_then(Value::as_str)
             .or_else(|| err.get("message").and_then(Value::as_str))
             .unwrap_or("the registry couldn't be reached");
-        return Err(summary.lines().next().unwrap_or("").to_string());
+        return Err(updatedeck_core::redact::text(summary.lines().next().unwrap_or("")));
     }
     let map = v.as_object().ok_or("unexpected output (not a JSON object)")?;
-    Ok(map
-        .iter()
-        .map(|(name, d)| {
-            let latest = d.get("latest").and_then(Value::as_str).filter(|l| !l.trim().is_empty());
-            (name.clone(), latest.map(str::to_string))
-        })
-        .collect())
+    let mut out = Outdated::new();
+    for (name, d) in map {
+        // Every entry must look like a package record: an object with at
+        // least one of the version fields both tools write. Anything else
+        // (`"code": "E401"`, a message string) is a diagnostic, not data.
+        let Some(rec) = d.as_object() else {
+            return Err(format!("unexpected output (\"{name}\" isn't a package record)"));
+        };
+        if !["current", "wanted", "latest"].iter().any(|k| rec.contains_key(*k)) {
+            return Err(format!("unexpected output (\"{name}\" has no version fields)"));
+        }
+        let latest = rec.get("latest").and_then(Value::as_str).filter(|l| !l.trim().is_empty());
+        out.insert(name.clone(), latest.map(str::to_string));
+    }
+    Ok(out)
+}
+
+/// An error line from npm or pnpm on stderr (`npm ERR!`, `npm error`,
+/// `ERR_PNPM_…`), as opposed to warnings and notices.
+fn reports_error(stderr: &str) -> Option<&str> {
+    stderr
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("npm ERR!") || l.starts_with("npm error") || l.contains("ERR_PNPM_") || l.starts_with("ERROR"))
 }
 
 /// The whole `outdated` run: exit code 0 means nothing is outdated, 1 means
@@ -189,18 +212,26 @@ pub fn parse_outdated(json: &str) -> Result<Outdated, String> {
 /// some was due, is a failed check.
 pub fn outdated_from_run(stdout: &str, stderr: &str, code: Option<i32>) -> Result<Outdated, String> {
     let last_err = || {
-        stderr
+        let line = stderr
             .lines()
             .rev()
             .find(|l| !l.trim().is_empty())
             .unwrap_or("no output")
-            .trim()
-            .to_string()
+            .trim();
+        updatedeck_core::redact::text(line)
     };
+    if let Some(e) = reports_error(stderr) {
+        return Err(e.to_string());
+    }
     match code {
         Some(0) if stdout.trim().is_empty() && stderr.trim().is_empty() => Ok(Outdated::new()),
-        Some(0 | 1) if !stdout.trim().is_empty() => parse_outdated(stdout),
-        Some(0 | 1) => Err(last_err()),
+        // Exit 1 means "some packages are outdated": it must list some.
+        Some(1) => match parse_outdated(stdout) {
+            Ok(o) if o.is_empty() => Err(format!("it reported a problem but listed nothing ({})", last_err())),
+            other => other,
+        },
+        Some(0) if !stdout.trim().is_empty() => parse_outdated(stdout),
+        Some(0) => Err(last_err()),
         Some(c) => match parse_outdated(stdout) {
             Err(e) if !stdout.trim().is_empty() => Err(e),
             _ => Err(format!("exit code {c}: {}", last_err())),
@@ -238,7 +269,7 @@ pub fn package_observations(
                         reason: reason.to_string(),
                     },
                     Ok(map) => match (map.get(&p.name), &p.version) {
-                        (Some(Some(latest)), _) => registry_check(p.version.as_deref(), latest),
+                        (Some(Some(latest)), _) => registry_check(VersionScheme::SemVer, p.version.as_deref(), latest),
                         (Some(None), _) => CheckResult::Unknown {
                             reason: format!("{scope} listed it as outdated but didn't say which version is newest."),
                         },
@@ -391,7 +422,7 @@ pub fn parse_pnpm_ls(json: &str) -> Result<Vec<GlobalPackage>, String> {
                     let non_registry = version
                         .as_deref()
                         .filter(|v| v.starts_with("link:") || v.starts_with("file:") || v.contains("://"))
-                        .map(|v| format!("installed from {v}"));
+                        .map(|v| format!("installed from {}", crate::util::redact_url(v)));
                     out.push(GlobalPackage {
                         name: name.clone(),
                         version: version.filter(|_| non_registry.is_none()),
@@ -508,7 +539,7 @@ pub fn bun_packages(global: &Path) -> Option<Vec<GlobalPackage>> {
 pub fn bun_custom_registries() -> Vec<(Option<String>, String)> {
     let mut found = Vec::new();
     for var in ["BUN_CONFIG_REGISTRY", "NPM_CONFIG_REGISTRY", "npm_config_registry"] {
-        if std::env::var(var).is_ok_and(|v| !v.trim().is_empty() && !v.contains("registry.npmjs.org")) {
+        if std::env::var_os(var).is_some_and(|v| !v.is_empty() && !only_npmjs(&v.to_string_lossy())) {
             found.push((None, format!("the {var} environment variable")));
         }
     }
@@ -517,13 +548,32 @@ pub fn bun_custom_registries() -> Vec<(Option<String>, String)> {
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".config"));
     for f in [home.join(".npmrc"), home.join(".bunfig.toml"), config.join(".bunfig.toml")] {
-        if let Ok(text) = crate::util::read_small(&f, 1024 * 1024) {
-            for scope in custom_registry_scopes(&text) {
-                found.push((scope, f.display().to_string()));
+        match crate::util::read_small(&f, 1024 * 1024) {
+            Ok(text) => {
+                for scope in custom_registry_scopes(&text) {
+                    found.push((scope, f.display().to_string()));
+                }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            // Exists but can't be read: what it sets is unknown.
+            Err(_) => found.push((None, format!("{} (which couldn't be read)", f.display()))),
         }
     }
     found
+}
+
+/// Whether every address in a setting's value is the public npm registry
+/// (by exact host). A value with no address (an inline table without a URL,
+/// say) isn't.
+pub fn only_npmjs(value: &str) -> bool {
+    let urls: Vec<&str> = value
+        .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '{' | '}' | ',' | '='))
+        .filter(|t| t.contains("://"))
+        .collect();
+    !urls.is_empty()
+        && urls
+            .iter()
+            .all(|u| crate::util::url_host(u).is_some_and(|h| h == "registry.npmjs.org"))
 }
 
 /// Registry settings in an `.npmrc` or `bunfig.toml` that aren't the public
@@ -540,7 +590,7 @@ pub fn custom_registry_scopes(text: &str) -> Vec<Option<String>> {
         }
         let Some((k, v)) = l.split_once('=') else { continue };
         let (k, v) = (k.trim().trim_matches('"'), v.trim());
-        if v.contains("registry.npmjs.org") {
+        if only_npmjs(v) {
             continue;
         }
         if k == "registry" && (section.is_empty() || section == "install") {
@@ -562,6 +612,9 @@ pub fn npm_latest_url(name: &str) -> String {
 
 pub struct BunGlobal {
     pub online: bool,
+    /// Package names may be sent to the npm registry
+    /// ([`OnlineChecks::package_names`](updatedeck_core::settings::OnlineChecks::package_names)).
+    pub send_names: bool,
 }
 
 impl SourceAdapter for BunGlobal {
@@ -590,7 +643,13 @@ impl SourceAdapter for BunGlobal {
                 ));
             }
         }
-        let latest: BTreeMap<String, Result<String, String>> = if self.online {
+        let latest: BTreeMap<String, Result<String, String>> = if self.online && !self.send_names {
+            packages
+                .iter()
+                .filter(|p| p.non_registry.is_none())
+                .map(|p| (p.name.clone(), Err(NAMES_OFF.to_string())))
+                .collect()
+        } else if self.online {
             ctx.progress(format!("Checking {} Bun packages with the npm registry…", packages.len()));
             let http = Http::new(Duration::from_secs(15));
             let names: Vec<&GlobalPackage> = packages.iter().filter(|p| p.non_registry.is_none()).collect();
@@ -730,6 +789,14 @@ mod tests {
         // Other exit codes, even with an object.
         assert!(outdated_from_run("{}", "", Some(2)).is_err());
         assert!(outdated_from_run("", "", None).is_err());
+        // Exit 1 with an empty object, or an error on stderr, isn't success.
+        assert!(outdated_from_run("{}", "npm error code E401", Some(1)).is_err());
+        assert!(outdated_from_run("{}", "", Some(1)).is_err());
+        assert!(outdated_from_run(r#"{"x":{"current":"1","latest":"2"}}"#, "npm ERR! network", Some(1)).is_err());
+        assert!(outdated_from_run(r#"{"x":{"current":"1","latest":"2"}}"#, "npm warn config\n", Some(1)).is_ok());
+        // A diagnostic envelope isn't package data.
+        assert!(parse_outdated(r#"{"code":"E401","message":"Unable to authenticate"}"#).is_err());
+        assert!(parse_outdated(r#"{"x":{"summary":"failed"}}"#).is_err());
         // Unexpected shapes.
         assert!(parse_outdated("[]").is_err());
         assert!(parse_outdated("not json").is_err());
@@ -758,6 +825,16 @@ mod tests {
             vec![None, Some("@corp".to_string())]
         );
         assert!(custom_registry_scopes("save-exact=true\n").is_empty());
+        assert_eq!(
+            custom_registry_scopes("registry=https://registry.npmjs.org.evil.example/\n"),
+            vec![None],
+            "exact host, not a substring"
+        );
+        assert_eq!(
+            custom_registry_scopes("[install]\nregistry = { url = \"https://npm.example.com/\", token = \"x\" }\n"),
+            vec![None]
+        );
+        assert!(only_npmjs("\"https://registry.npmjs.org/\""));
     }
 
     #[test]

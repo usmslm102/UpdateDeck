@@ -110,6 +110,10 @@ pub fn version_from_tag(tag: &str, app_name: &str) -> Option<String> {
 /// tag isn't trusted.
 pub fn plain_version(v: &str) -> Option<String> {
     let mut v = v.trim();
+    // Checked first: the suffix handling below slices by byte offsets.
+    if !v.is_ascii() {
+        return None;
+    }
     for suffix in ["-stable", "-release", "-final", ".stable", ".final"] {
         if v.len() > suffix.len() && v[v.len() - suffix.len()..].eq_ignore_ascii_case(suffix) {
             v = &v[..v.len() - suffix.len()];
@@ -614,6 +618,9 @@ mod tests {
         assert_eq!(version_from_tag("v1.5.0-rc.1", "X").as_deref(), Some("1.5.0-rc.1"));
         assert_eq!(version_from_tag("v2.0.0-windows", "X"), None, "a platform variant");
         assert_eq!(version_from_tag("v1.4-cli", "X"), None);
+        assert_eq!(version_from_tag("v1.2-é", "X"), None, "no panic on non-ASCII");
+        assert_eq!(version_from_tag("v1.2.3-ステーブル", "X"), None);
+        assert_eq!(plain_version("é-stable"), None);
         assert_eq!(tag_version("desktop-v2025.1.0-linux", "X", Some("desktop-v")), None);
     }
 

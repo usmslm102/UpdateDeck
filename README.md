@@ -109,6 +109,8 @@ crates/
 - **Scanning happens off the UI thread.**
   - Each source runs on its own worker, at most 6 at once. Each has its own timeout (60 s by default) and a shared cancel token.
   - Child processes run in a fixed working directory, in their own process group, and are killed with everything they started on cancel or timeout. Their output is capped at 64 MB per stream.
+    - On Windows only the direct child is killed (job objects aren't used yet), so a helper it started can outlive a timeout.
+    - On Unix the group is signalled right after the child exits or times out. A process group id could in theory be reused in that instant; the window is microseconds and needs another process to win a race for the same id.
   - Programs are only found at absolute paths: relative PATH entries are ignored.
   - A missing or slow source is reported as such and never blocks the others.
   - Results stream in as each source finishes. The UI coalesces events per frame and reconciles rows in the background.
@@ -118,7 +120,10 @@ crates/
   - Homebrew formulae handle `_N` revisions.
   - Homebrew casks handle `latest` and `1.2,345`.
   - WinGet refuses to compare `Unknown`, `<`, `>` and truncated (`…`) values.
+  - npm, pnpm, Bun and cargo versions follow SemVer 2.0 (pre-releases sort before their release; build metadata is ignored).
+  - uv and pipx versions follow PEP 440 (epochs, `a`/`b`/`rc`, `.post`, `.dev`, `1.0 == 1.0.0`).
   - Everything else uses a generic tokenizer that understands pre-release tags.
+- **One answer per app, chosen the same way every time.** When several sources report on the same app, they are merged only through an exact identity (bundle id, package id, install path), and two records from the same source are never merged, even through a third. The deciding source is picked by a fixed order: a definite answer over a guess, the app's own feed, store or package manager over a catalog, then a stable tie-break. A catalog never decides for an app that follows its own beta or non-default channel, because the catalog lists only the stable release.
 
 ### Online checks and privacy
 
@@ -130,19 +135,20 @@ Package managers answer from their own local catalogs. The checks below contact 
 | Mac App Store | The current listing for each App Store app, by bundle ID, in this Mac's region | Apple's public lookup (`itunes.apple.com/lookup`) |
 | Homebrew's app catalog | The whole public cask catalog as one file (~2 MB compressed), revalidated with its ETag at most every 3 hours. **Nothing about your apps is sent**: matching happens on your Mac | `formulae.brew.sh/api/cask.json` |
 | GitHub releases (built-in list, apps you link) | Where `github.com/<owner>/<repo>/releases/latest` redirects (the newest release's tag); not the rate-limited API, and no download | github.com |
-| Developer packages | The newest version of each global package or toolchain. A package's name is only sent to the public npm registry (Bun) or PyPI when it plainly came from there: with another registry or package index configured (`.npmrc`, `bunfig.toml`, `pip.conf`, `uv.toml`, or the matching environment variables), or an unreadable install record, the package is "Couldn't check" and its name isn't sent | npm/pnpm (through your own npm config), the npm registry (Bun), crates.io's index, PyPI, the Rust release servers (`rustup check`) |
-| WinGet (Windows) | `winget list`, which refreshes WinGet's own catalogs. UpdateDeck never accepts WinGet's source agreements for you | WinGet's configured sources |
+| Developer packages | The newest version of each global package or toolchain | npm/pnpm (through your own npm config), crates.io's index, the Rust release servers (`rustup check`) |
+| Python tools and Bun packages (**off by default**) | The newest version of each uv/pipx tool and Bun global package, by name. These tools can be installed from a private index UpdateDeck can't always detect, so this check is opt-in. Even when it's on, a name is only sent when it plainly came from the public registry: with another registry or index configured (`.npmrc`, `bunfig.toml`, `pip.conf`, `uv.toml`, `UV_CONFIG_FILE`, `PIP_CONFIG_FILE`, or the matching environment variables), an unreadable config file, or an install record UpdateDeck can't read, the package is "Couldn't check" and its name isn't sent | PyPI, the npm registry |
+| WinGet (Windows) | `winget list`, which refreshes WinGet's own catalogs. UpdateDeck never accepts WinGet's source agreements for you. The PowerShell module is loaded with `-ExecutionPolicy Bypass`, for that one process only, so that Windows' default policy doesn't block it; the script it runs is fixed text inside UpdateDeck | WinGet's configured sources |
 
 The rules for UpdateDeck's own requests (package managers it runs use their own settings):
-- HTTPS only, including redirects.
-- Public internet only. Feed addresses come from apps' own files, so UpdateDeck refuses any address that resolves to this computer or a local network (loopback, private, link-local, CGNAT and similar ranges), after every redirect too. With a proxy set in the environment, the proxy resolves names, so only address literals and `localhost` names can be refused.
+- HTTPS only, including redirects. Redirects are followed by UpdateDeck itself (at most 6), and every hop is checked again before it's requested.
+- Public internet only. Feed addresses come from apps' own files, so UpdateDeck refuses any address that resolves to this computer or a local network (loopback, private, link-local, CGNAT, IPv6 unique-local and site-local, 6to4 and NAT64 forms of private addresses, and similar ranges), after every redirect too. With a proxy set in the environment, the proxy resolves names, so only address literals and `localhost` names can be refused.
 - A generic `UpdateDeck/<version>` User-Agent, with no cookies and no account or machine identifiers.
 - Size limits; 15 s timeouts (45 s for the catalog download); at most 6 requests in flight per source.
 - Only metadata documents are requested. UpdateDeck doesn't follow download links in feeds, so it never fetches an installer.
 
 With a check turned off, its apps show as "Couldn't check" with the reason, unless another source that is still on can answer for them. Turning a check off never makes an app show as up to date.
 
-**What stays on this computer.** The scan cache, settings and catalog index are in UpdateDeck's data folder, readable by your user account only (on macOS and Linux), and written atomically. Install addresses shown in rows have passwords, tokens and query strings removed. If `settings.json` exists but can't be read, every online check stays off until you change Settings, and the app says so.
+**What stays on this computer.** The scan cache, settings and catalog index are in UpdateDeck's data folder, readable by your user account only (on macOS and Linux), and written atomically. Every scan result passes through one redaction step before it's shown or saved: URLs in messages lose their user part, query and fragment, and links with a user part are dropped. A Sparkle feed address with a query or user part (which can hold a licence key) is never shown as a link. If `settings.json` exists but can't be read, or there is no data folder to keep it in, every online check stays off until you change Settings, and the app says so. A switch that a readable `settings.json` doesn't mention (one added in a later version) is off.
 
 **Links and commands from untrusted data.** Links come from apps, feeds and catalogs, so only plain `https://` links open (plus the fixed App Store, Microsoft Store and OS update pages); anything else is shown but not opened. Suggested commands are only offered when every name, id and version in them is a plain word (letters, digits and `. _ + @ / : -`); otherwise the step has no command to copy.
 
@@ -304,11 +310,12 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
   - nvm and fnm installs get a command that activates the right Node first, such as `nvm use 24.22.1 && npm install -g npm@latest`.
   - Linked and git installs are "Couldn't check".
 - **pnpm:** `pnpm ls -g` and `pnpm outdated -g`.
-- **Bun:** Bun's global `package.json`, compared with the npm registry's `latest` tag.
+- **Bun:** Bun's global `package.json`, compared with the npm registry's `latest` tag (only with "Python tools and Bun packages" on).
 - **cargo:** `~/.cargo/.crates2.json`, compared with the crates.io sparse index. Yanked and pre-release versions are skipped; git and path installs can't be checked.
 - **rustup:** `rustup check`, for each channel toolchain and rustup itself.
-- **uv tools:** `uv tool list`, plus each tool's `uv-receipt.toml` to tell PyPI installs from git, URL and path installs. PyPI's latest version is the comparison.
-- **pipx:** `pipx list --json`, compared with PyPI.
+- **uv tools:** `uv tool list`, plus each tool's `uv-receipt.toml` to tell PyPI installs from git, URL and path installs. PyPI's latest version is the comparison (only with "Python tools and Bun packages" on). A receipt UpdateDeck can't fully read means "Couldn't check", and the name isn't sent.
+- **pipx:** `pipx list --json`, compared with PyPI (same switch).
+- An npm or pnpm run that prints an error, exits with an unexpected code or returns anything other than package records is "Couldn't check", never "Up to date".
 - If a registry can't be reached, every affected package is "Couldn't check", never "Up to date".
 
 **Windows installed apps.**
@@ -323,7 +330,7 @@ A successful build is not proof that a scan works, so this section lists exactly
 | | macOS | Ubuntu | Windows |
 |---|---|---|---|
 | Build (release) | ✅ | ✅ (in a container) | ❌ never built: CI is set up to build it but hasn't run (the repository isn't published yet) |
-| Fixture/unit tests | ✅ 105 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ never run |
+| Fixture/unit tests | ✅ 113 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ never run |
 | Real scan, headless (`scan_report`) | ✅ | ✅ | ❌ |
 | Real scan in the GUI | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
 | 5,000-row smoke test | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
@@ -467,6 +474,7 @@ UPDATEDECK_DATA_DIR=$(mktemp -d) cargo run --release -- --metrics-out scan.json 
 
 ## Known limitations
 
+- APT's security label means "APT lists the candidate in this release's `-security` suite". `apt list` names suites, not who publishes them, so a third-party repository you added that reuses a suite name would be labelled too.
 - Only APT on Ubuntu provides security evidence. Homebrew and WinGet updates are never labelled as security updates, even when they are.
 - Windows support is experimental: nothing has been built or run on Windows yet.
 - An installed pre-release that is newer than the newest version a catalog, registry or GitHub release lists shows as "Couldn't check": those sources list stable releases, so they can't say whether a newer pre-release exists.

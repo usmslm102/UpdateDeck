@@ -23,7 +23,7 @@ use updatedeck_core::model::*;
 use updatedeck_core::process::Cmd;
 
 use crate::net::Http;
-use crate::util::{DEV_OFFLINE, dev_observation, find_program, home_dir, registry_check, tool_path};
+use crate::util::{DEV_OFFLINE, NAMES_OFF, dev_observation, find_program, home_dir, registry_check, tool_path};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PyTool {
@@ -37,9 +37,10 @@ pub struct PyTool {
 }
 
 /// Settings that point uv or pip at a package index other than PyPI, if any:
-/// environment variables, then uv's and pip's config files.
+/// environment variables, then uv's and pip's config files (including
+/// `UV_CONFIG_FILE` and `PIP_CONFIG_FILE`). A config file that exists but
+/// can't be read counts too: its contents are unknown.
 pub fn custom_index_setting() -> Option<String> {
-    let not_pypi = |v: &str| !v.trim().is_empty() && !v.contains("pypi.org") && !v.contains("pythonhosted.org");
     for var in [
         "UV_INDEX_URL",
         "UV_DEFAULT_INDEX",
@@ -50,7 +51,7 @@ pub fn custom_index_setting() -> Option<String> {
         "PIP_EXTRA_INDEX_URL",
         "PIP_FIND_LINKS",
     ] {
-        if std::env::var(var).is_ok_and(|v| not_pypi(&v)) {
+        if std::env::var_os(var).is_some_and(|v| !v.is_empty() && !only_pypi(&v.to_string_lossy())) {
             return Some(format!("the {var} environment variable"));
         }
     }
@@ -59,6 +60,11 @@ pub fn custom_index_setting() -> Option<String> {
         .map(PathBuf::from)
         .or_else(|| home.as_ref().map(|h| h.join(".config")));
     let mut files: Vec<PathBuf> = Vec::new();
+    for var in ["UV_CONFIG_FILE", "PIP_CONFIG_FILE"] {
+        if let Some(f) = std::env::var_os(var).filter(|f| !f.is_empty()) {
+            files.push(PathBuf::from(f));
+        }
+    }
     if let Some(c) = &config {
         files.push(c.join("uv/uv.toml"));
         files.push(c.join("pip/pip.conf"));
@@ -73,21 +79,34 @@ pub fn custom_index_setting() -> Option<String> {
     }
     files.extend(["/etc/uv/uv.toml", "/etc/pip.conf", "/etc/xdg/pip/pip.conf"].map(PathBuf::from));
     for f in files {
-        let Ok(text) = crate::util::read_small(&f, 1024 * 1024) else {
-            continue;
-        };
-        if index_config_is_custom(&text) {
-            return Some(f.display().to_string());
+        match crate::util::read_small(&f, 1024 * 1024) {
+            Ok(text) if index_config_is_custom(&text) => return Some(f.display().to_string()),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Some(format!("{} (which couldn't be read)", f.display())),
         }
     }
     None
+}
+
+/// Whether every address in a setting's value is PyPI itself (by exact
+/// host). Anything else, including values that aren't addresses, isn't.
+pub fn only_pypi(value: &str) -> bool {
+    let tokens: Vec<&str> = value
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '"' | '\'' | '[' | ']'))
+        .filter(|t| !t.is_empty())
+        .collect();
+    !tokens.is_empty()
+        && tokens
+            .iter()
+            .all(|t| crate::util::url_host(t).is_some_and(|h| matches!(h.as_str(), "pypi.org" | "files.pythonhosted.org")))
 }
 
 /// Whether a uv.toml or pip.conf sets a package index other than PyPI.
 pub fn index_config_is_custom(text: &str) -> bool {
     text.lines().any(|l| {
         let l = l.trim();
-        if l.starts_with("[[index]]") {
+        if l.starts_with("[[index]]") || l.starts_with("[index]") || l.starts_with("[[tool.uv.index]]") {
             return true;
         }
         let Some((k, v)) = l.split_once('=') else { return false };
@@ -95,8 +114,7 @@ pub fn index_config_is_custom(text: &str) -> bool {
         matches!(
             k.as_str(),
             "index-url" | "extra-index-url" | "default-index" | "find-links" | "index"
-        ) && !v.contains("pypi.org")
-            && !v.contains("pythonhosted.org")
+        ) && !only_pypi(v)
     })
 }
 
@@ -140,21 +158,41 @@ pub fn parse_uv_tool_list(text: &str) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-/// Why a uv tool can't be checked against PyPI, from its receipt.
-pub fn uv_receipt_source(receipt: &str, tool: &str) -> Option<String> {
-    let v: toml::Table = toml::from_str(receipt).ok()?;
-    let reqs = v.get("tool")?.get("requirements")?.as_array()?;
-    let req = reqs.iter().find(|r| {
-        r.get("name")
-            .and_then(|n| n.as_str())
-            .is_some_and(|n| pypi_name(n) == pypi_name(tool))
-    })?;
+/// Where a uv tool came from, from its receipt: `Ok(None)` for a plain
+/// package-index install, `Ok(Some(why))` for git/URL/path/index installs,
+/// `Err(why)` when the receipt doesn't say (unreadable, unexpected shape,
+/// or the tool isn't in it).
+pub fn uv_receipt_source(receipt: &str, tool: &str) -> Result<Option<String>, String> {
+    let unknown = || "uv's install record for it couldn't be read".to_string();
+    let v: toml::Table = toml::from_str(receipt).map_err(|_| unknown())?;
+    let reqs = v
+        .get("tool")
+        .and_then(|t| t.get("requirements"))
+        .and_then(|r| r.as_array())
+        .ok_or_else(unknown)?;
+    let req = reqs
+        .iter()
+        .find(|r| {
+            r.get("name")
+                .and_then(|n| n.as_str())
+                .is_some_and(|n| pypi_name(n) == pypi_name(tool))
+        })
+        .and_then(|r| r.as_table())
+        .ok_or_else(unknown)?;
     for key in ["git", "url", "path", "directory", "editable", "index"] {
-        if let Some(src) = req.get(key).and_then(|s| s.as_str()) {
-            return Some(format!("installed from {}", crate::util::redact_url(src)));
+        if let Some(src) = req.get(key) {
+            let shown = src.as_str().map(crate::util::redact_url).unwrap_or_else(|| key.to_string());
+            return Ok(Some(format!("installed from {shown}")));
         }
     }
-    None
+    // Keys a plain requirement has; anything else is a source we don't know.
+    if let Some(k) = req
+        .keys()
+        .find(|k| !matches!(k.as_str(), "name" | "specifier" | "extras" | "marker" | "groups"))
+    {
+        return Err(format!("uv's install record has a \"{k}\" entry UpdateDeck doesn't know"));
+    }
+    Ok(None)
 }
 
 fn uv_tool_dir() -> Option<PathBuf> {
@@ -174,11 +212,14 @@ fn check_tools(
     source: SourceId,
     tools: &[PyTool],
     online: bool,
+    send_names: bool,
     ctx: &ScanContext,
     upgrade: &dyn Fn(&str) -> String,
     kind: &str,
 ) -> Result<Vec<Observation>, AdapterError> {
-    let latest: Vec<Option<Result<String, String>>> = if online {
+    let latest: Vec<Option<Result<String, String>>> = if online && !send_names {
+        tools.iter().map(|_| Some(Err(NAMES_OFF.to_string()))).collect()
+    } else if online {
         ctx.progress(format!("Checking {} tools with PyPI…", tools.len()));
         let http = Http::new(Duration::from_secs(15));
         crate::net::map_parallel(tools, 6, ctx, |t| {
@@ -214,7 +255,7 @@ fn check_tools(
                     format!("https://pypi.org/project/{}/", pypi_name(&t.name)),
                 ));
                 match l {
-                    Some(Ok(v)) => registry_check(t.version.as_deref(), &v),
+                    Some(Ok(v)) => registry_check(VersionScheme::Pep440, t.version.as_deref(), &v),
                     Some(Err(e)) => CheckResult::Unknown { reason: e },
                     None => CheckResult::Unknown {
                         reason: "Not checked before the scan stopped.".into(),
@@ -245,6 +286,8 @@ fn run_tool(program: &Path, args: &[&str], ctx: &ScanContext) -> Result<String, 
 
 pub struct UvTools {
     pub online: bool,
+    /// Tool names may be sent to PyPI ([`OnlineChecks::package_names`](updatedeck_core::settings::OnlineChecks::package_names)).
+    pub send_names: bool,
 }
 
 impl SourceAdapter for UvTools {
@@ -272,12 +315,19 @@ impl SourceAdapter for UvTools {
                     safe.then(|| crate::util::read_small(&d.join(&name).join("uv-receipt.toml"), 1024 * 1024).ok())
                         .flatten()
                 });
-                let non_index = receipt.as_deref().and_then(|r| uv_receipt_source(r, &name));
-                let unsure_index = match (&receipt, &custom) {
-                    (None, _) => Some("uv's install record for it couldn't be read".to_string()),
-                    (_, Some(c)) => Some(format!("another package index is set in {c}")),
-                    _ => None,
+                let source = match &receipt {
+                    Some(r) => uv_receipt_source(r, &name),
+                    None => Err("uv's install record for it couldn't be read".to_string()),
                 };
+                let (non_index, mut unsure_index) = match source {
+                    Ok(n) => (n, None),
+                    Err(why) => (None, Some(why)),
+                };
+                if unsure_index.is_none()
+                    && let Some(c) = &custom
+                {
+                    unsure_index = Some(format!("another package index is set in {c}"));
+                }
                 PyTool {
                     name,
                     version,
@@ -290,6 +340,7 @@ impl SourceAdapter for UvTools {
             SourceId::UvTools,
             &tools,
             self.online,
+            self.send_names,
             ctx,
             &|n| format!("uv tool upgrade {n}"),
             "Python tool (uv)",
@@ -329,7 +380,17 @@ pub fn parse_pipx(json: &str) -> Result<Vec<PyTool>, String> {
             let main = venv.get("metadata").and_then(|m| m.get("main_package"));
             let get = |k: &str| main.and_then(|m| m.get(k)).and_then(Value::as_str).map(str::to_string);
             let package = get("package").unwrap_or_else(|| name.clone());
-            let spec = get("package_or_url").unwrap_or_else(|| package.clone());
+            // Without pipx's record of what was installed, where it came
+            // from is unknown.
+            let Some(spec) = get("package_or_url") else {
+                out.push(PyTool {
+                    name: package,
+                    version: get("package_version"),
+                    non_index: None,
+                    unsure_index: Some("pipx's record of how it was installed is missing".into()),
+                });
+                continue;
+            };
             let non_index = spec_is_non_index(&spec).then(|| format!("installed from {}", crate::util::redact_url(&spec)));
             let pip_args: Vec<String> = main
                 .and_then(|m| m.get("pip_args"))
@@ -356,6 +417,8 @@ pub fn parse_pipx(json: &str) -> Result<Vec<PyTool>, String> {
 
 pub struct Pipx {
     pub online: bool,
+    /// Tool names may be sent to PyPI ([`OnlineChecks::package_names`](updatedeck_core::settings::OnlineChecks::package_names)).
+    pub send_names: bool,
 }
 
 impl SourceAdapter for Pipx {
@@ -385,6 +448,7 @@ impl SourceAdapter for Pipx {
             SourceId::Pipx,
             &tools,
             self.online,
+            self.send_names,
             ctx,
             &|n| format!("pipx upgrade {n}"),
             "Python tool (pipx)",
@@ -426,9 +490,20 @@ mod tests {
             ]
         );
         let git = "[tool]\nrequirements = [{ name = \"specify-cli\", git = \"https://github.com/example/spec-kit.git\" }]\n";
-        assert!(uv_receipt_source(git, "specify-cli").unwrap().contains("github.com"));
+        assert!(uv_receipt_source(git, "specify-cli").unwrap().unwrap().contains("github.com"));
         let pypi = "[tool]\nrequirements = [{ name = \"osxphotos\" }]\npython = \"3.12\"\n";
-        assert_eq!(uv_receipt_source(pypi, "osxphotos"), None);
+        assert_eq!(uv_receipt_source(pypi, "osxphotos"), Ok(None));
+        // Anything the record doesn't plainly say is unknown, not "PyPI".
+        assert!(uv_receipt_source("not toml [", "osxphotos").is_err());
+        assert!(uv_receipt_source(pypi, "other-tool").is_err());
+        assert!(uv_receipt_source("[tool]\n", "osxphotos").is_err());
+        let odd = "[tool]\nrequirements = [{ name = \"x\", source = \"somewhere\" }]\n";
+        assert!(uv_receipt_source(odd, "x").is_err());
+        let table = "[tool]\nrequirements = [{ name = \"x\", git = { url = \"https://g.example/x\" } }]\n";
+        assert!(
+            uv_receipt_source(table, "x").unwrap().is_some(),
+            "non-string source values count"
+        );
     }
 
     #[test]
@@ -463,6 +538,11 @@ mod tests {
         ));
         assert!(!index_config_is_custom("python-preference = \"managed\"\n"));
         let indexed = "[tool]\nrequirements = [{ name = \"inhouse\", index = \"https://pkgs.example.com/simple\" }]\n";
-        assert!(uv_receipt_source(indexed, "inhouse").is_some());
+        assert!(uv_receipt_source(indexed, "inhouse").unwrap().is_some());
+        // Exact hosts, not substrings.
+        assert!(index_config_is_custom("index-url = https://pypi.org.evil.example/simple\n"));
+        assert!(index_config_is_custom("index-url = https://mirror.example/pypi.org/simple\n"));
+        assert!(only_pypi("https://pypi.org/simple https://files.pythonhosted.org/x"));
+        assert!(only_pypi("https://pypi.org/simple"));
     }
 }

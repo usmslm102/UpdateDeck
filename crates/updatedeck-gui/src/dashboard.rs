@@ -175,12 +175,18 @@ impl Dashboard {
         };
         let (settings, settings_problem) = match &settings_path {
             Some(p) => settings::load(p),
-            None => (
+            None if opts.fixture_rows.is_some() || opts.smoke_test => (
                 Settings {
                     online_notice_seen: true,
                     ..Default::default()
                 },
                 None,
+            ),
+            // No data folder could be found: choices can't be kept, so
+            // nothing goes online unless the person turns it on now.
+            None => (
+                settings::fail_closed(),
+                Some("UpdateDeck couldn't find a folder to keep its settings in.".to_string()),
             ),
         };
         let mut this = Self {
@@ -1413,9 +1419,16 @@ impl Dashboard {
                 .child(row(
                     "set-dev",
                     "Developer packages",
-                    "Asks npm, pnpm, PyPI, crates.io and the Rust release servers for the newest versions of your global packages and toolchains. npm and pnpm use your own registry settings.",
+                    "Asks npm, pnpm, crates.io and the Rust release servers for the newest versions of your global packages and toolchains. npm and pnpm use your own registry settings.",
                     current.dev_registries,
                     |o, v| o.dev_registries = v,
+                ))
+                .child(row(
+                    "set-names",
+                    "Python tools and Bun packages",
+                    "Also looks up uv and pipx tools on PyPI and Bun's global packages on the npm registry, by name. These tools can come from a private index UpdateDeck can't always detect, so a private package's name could reach a public registry. Tools UpdateDeck knows came from elsewhere are never sent. Needs Developer packages.",
+                    current.package_names,
+                    |o, v| o.package_names = v,
                 ))
                 .when(cfg!(windows), |b| {
                     b.child(row(

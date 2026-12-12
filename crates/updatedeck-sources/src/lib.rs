@@ -56,17 +56,27 @@ pub fn default_adapters(settings: &Settings) -> Vec<Arc<dyn SourceAdapter>> {
     }
     #[cfg(target_os = "linux")]
     {
-        v.push(Arc::new(apt::Apt::default()));
+        v.push(Arc::new(apt::Apt));
     }
     // Developer packages: every platform.
     let dev = online.dev_registries;
     v.push(Arc::new(node::NpmGlobal { online: dev }));
     v.push(Arc::new(node::PnpmGlobal { online: dev }));
-    v.push(Arc::new(node::BunGlobal { online: dev }));
+    let names = dev && online.package_names;
+    v.push(Arc::new(node::BunGlobal {
+        online: dev,
+        send_names: names,
+    }));
     v.push(Arc::new(rust::CargoInstall { online: dev }));
     v.push(Arc::new(rust::Rustup { online: dev }));
-    v.push(Arc::new(python::UvTools { online: dev }));
-    v.push(Arc::new(python::Pipx { online: dev }));
+    v.push(Arc::new(python::UvTools {
+        online: dev,
+        send_names: names,
+    }));
+    v.push(Arc::new(python::Pipx {
+        online: dev,
+        send_names: names,
+    }));
     v
 }
 

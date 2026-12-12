@@ -276,9 +276,13 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
             };
             // No command to copy: `brew uninstall` also runs the cask's
             // uninstall steps, which is the person's call to make.
-            o.notes.push(format!(
-                "If you moved the app, move it back. If you deleted it on purpose, `brew uninstall --cask {id}` clears Homebrew's record; it also runs the cask's uninstall steps."
-            ));
+            o.notes.push(if updatedeck_core::is_shell_safe_word(&id) {
+                format!(
+                    "If you moved the app, move it back. If you deleted it on purpose, `brew uninstall --cask {id}` clears Homebrew's record; it also runs the cask's uninstall steps."
+                )
+            } else {
+                "If you moved the app, move it back. If you deleted it on purpose, uninstalling the cask with Homebrew clears its record; it also runs the cask's uninstall steps.".into()
+            });
             o.action = Some(NextAction::new(
                 ActionKind::FixScan,
                 "Not found where Homebrew installed it: move it back, or see the notes",

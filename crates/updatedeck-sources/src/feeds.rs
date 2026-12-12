@@ -400,12 +400,19 @@ fn check_candidate(c: &Candidate, http: &Http, os_version: Option<&str>) -> Obse
         )
     };
     let fetch_failed = |e: NetError, what: &str| CheckResult::Unknown {
-        reason: format!("Couldn't read the app's update feed ({what}): {e}."),
+        reason: updatedeck_core::redact::text(&format!(
+            "Couldn't read the app's update feed ({}): {e}.",
+            updatedeck_core::redact::url(what)
+        )),
     };
     match &c.feed {
         FeedKind::Sparkle(url) => {
             o.provenance = Some(Provenance::BuiltInUpdater("Sparkle".into()));
-            o.links.push(Link::new("Update feed (Sparkle appcast)", url.clone()));
+            // A feed URL with a user part or query may carry a licence key
+            // or token: it isn't shown or saved.
+            if !updatedeck_core::redact::url_has_secrets(url) {
+                o.links.push(Link::new("Update feed (Sparkle appcast)", url.clone()));
+            }
             o.notes
                 .push("Checked against the update feed the app declares (Sparkle), the same feed its own updater reads.".into());
             o.check = match http.get_text(url, MAX_BODY) {
@@ -440,6 +447,11 @@ fn check_candidate(c: &Candidate, http: &Http, os_version: Option<&str>) -> Obse
                     // electron-updater follows pre-releases only when the
                     // running version is itself a pre-release.
                     let on_prerelease = installed.is_some_and(|v| v.contains('-'));
+                    let other_channel = cfg
+                        .channel
+                        .as_deref()
+                        .is_some_and(|ch| !matches!(ch.to_ascii_lowercase().as_str(), "latest" | "stable"));
+                    o.own_channel_only = on_prerelease || other_channel;
                     if on_prerelease {
                         o.check = CheckResult::Unknown {
                             reason: "This copy follows a pre-release channel; UpdateDeck only checks stable releases so far."

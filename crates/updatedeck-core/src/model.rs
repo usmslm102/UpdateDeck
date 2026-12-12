@@ -155,6 +155,7 @@ impl SourceId {
                 | SourceId::MacAppStore
                 | SourceId::HomebrewCatalog
                 | SourceId::GitHubReleases
+                | SourceId::WinGet
                 | SourceId::NpmGlobal
                 | SourceId::PnpmGlobal
                 | SourceId::BunGlobal
@@ -200,6 +201,12 @@ pub enum VersionScheme {
     HomebrewCask,
     /// WinGet: generic, but `Unknown` and `< x` ranges are not comparable.
     WinGet,
+    /// Semantic Versioning 2.0 (npm, Cargo): pre-releases per the spec,
+    /// build metadata ignored. Anything that isn't SemVer can't be compared.
+    SemVer,
+    /// Python's PEP 440 (`1.0.dev1 < 1.0a1 < 1.0rc1 < 1.0 < 1.0.post1`).
+    /// Anything that isn't PEP 440 can't be compared.
+    Pep440,
 }
 
 /// A stable fact that identifies the same installed thing across sources.
@@ -422,6 +429,11 @@ pub struct Observation {
     /// record: ranks like a catalog when sources disagree.
     #[serde(default)]
     pub secondary: bool,
+    /// The app follows a release channel only its own updater knows (a beta
+    /// channel, a pre-release build). Catalogs and lists of stable releases
+    /// can't answer for it, so they never decide its row.
+    #[serde(default)]
+    pub own_channel_only: bool,
 }
 
 impl Observation {
@@ -443,6 +455,7 @@ impl Observation {
             kind: String::new(),
             area: source.areas()[0],
             secondary: false,
+            own_channel_only: false,
         }
     }
 }
@@ -642,6 +655,14 @@ impl AppRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_sources() {
+        // WinGet refreshes its catalogs from the network when listing.
+        assert!(SourceId::WinGet.uses_network());
+        assert!(SourceId::HomebrewCatalog.uses_network() && SourceId::Pipx.uses_network());
+        assert!(!SourceId::Homebrew.uses_network() && !SourceId::MacAppBundles.uses_network());
+    }
 
     #[test]
     fn shell_words() {

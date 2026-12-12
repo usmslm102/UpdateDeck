@@ -133,7 +133,8 @@ pub fn start_scan(adapters: Vec<Arc<dyn SourceAdapter>>, max_parallel: usize) ->
             loop {
                 let next = queue.lock().unwrap().pop_front();
                 let Some(adapter) = next else { break };
-                let report = run_one(adapter, &cancel, &tx);
+                let mut report = run_one(adapter, &cancel, &tx);
+                report.redact();
                 let _ = tx.send(ScanEvent::Finished(Box::new(report)));
             }
         }));

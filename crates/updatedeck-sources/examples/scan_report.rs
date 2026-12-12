@@ -32,7 +32,7 @@ fn main() {
             }
             s
         })
-        .unwrap_or_default();
+        .unwrap_or_else(updatedeck_core::settings::fail_closed);
     if std::env::args().any(|a| a == "--offline") {
         settings.online = updatedeck_core::settings::OnlineChecks::none();
     }

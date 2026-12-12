@@ -4,7 +4,9 @@
 //!
 //! 1. Observations from different sources are merged only when they share an
 //!    [`IdentityKey`] (same bundle path, bundle id, registry key, dpkg package…).
-//!    A key that appears twice *within one source* is ambiguous and never used.
+//!    A key that appears twice *within one source* is ambiguous and never used,
+//!    and two groups that each hold a record from the same source are never
+//!    joined (that would make one row out of two installs).
 //! 2. Similar or equal-looking names never merge rows. They are listed as
 //!    "similar names" on each row so a person can judge.
 //! 3. "Up to date" requires a verified, fresh answer from an update source.
@@ -34,15 +36,18 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> Vec<AppRow> {
     }
 
     // --- 1. Confirmed matching via shared identity keys (union-find).
-    let mut uf = UnionFind::new(obs.len());
+    let mut uf = UnionFind::new(obs.iter().map(|(o, _)| o.source).collect());
     let mut by_key: HashMap<&IdentityKey, Vec<usize>> = HashMap::new();
     for (i, (o, _)) in obs.iter().enumerate() {
         for k in &o.identity {
             by_key.entry(k).or_default().push(i);
         }
     }
+    // Keys in a fixed order, so the result never depends on hashing.
+    let mut keys: Vec<(&IdentityKey, &Vec<usize>)> = by_key.iter().map(|(k, v)| (*k, v)).collect();
+    keys.sort();
     let mut merge_reason: HashMap<usize, Vec<String>> = HashMap::new();
-    for (key, idxs) in &by_key {
+    for (key, idxs) in keys {
         if idxs.len() < 2 {
             continue;
         }
@@ -54,15 +59,23 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> Vec<AppRow> {
         if per_source.values().any(|&n| n > 1) || per_source.len() < 2 {
             continue;
         }
+        let mut joined = false;
         for &i in &idxs[1..] {
-            uf.union(idxs[0], i);
+            joined |= uf.union(idxs[0], i);
         }
-        merge_reason.entry(idxs[0]).or_default().push(describe_key(key));
+        if joined {
+            merge_reason.entry(idxs[0]).or_default().push(describe_key(key));
+        }
     }
 
     let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
     for i in 0..obs.len() {
         groups.entry(uf.find(i)).or_default().push(i);
+    }
+    // Members in a fixed order (not report arrival), so publisher, links and
+    // notes come out the same every time.
+    for m in groups.values_mut() {
+        m.sort_by(|&a, &b| (obs[a].0.source, &obs[a].0.native_id, a).cmp(&(obs[b].0.source, &obs[b].0.native_id, b)));
     }
     let mut reasons_by_root: HashMap<usize, Vec<String>> = HashMap::new();
     for (i, rs) in merge_reason {
@@ -153,6 +166,9 @@ fn build_row(
     // "couldn't tell"; among definite answers the more authoritative source
     // wins (the app's own feed over a catalog), then the more informative
     // check; inventory last.
+    // An app on a channel only its own updater knows can't be answered by
+    // third-party knowledge of stable releases.
+    let own_channel_only = members.iter().any(|&i| obs[i].0.own_channel_only);
     let deciding = *members
         .iter()
         .min_by_key(|&&i| {
@@ -160,9 +176,13 @@ fn build_row(
             // "Up to date" from a catalog of unknown or old age isn't an
             // answer, so it can't outrank another source's.
             let stale = matches!(report.freshness, Freshness::Stale { .. });
-            let definite =
-                matches!(o.check, CheckResult::Outdated { .. }) || (matches!(o.check, CheckResult::Current { .. }) && !stale);
+            let third_party = o.source.authority().max(u8::from(o.secondary)) > 0;
+            let excluded = own_channel_only && third_party;
+            let definite = !excluded
+                && (matches!(o.check, CheckResult::Outdated { .. })
+                    || (matches!(o.check, CheckResult::Current { .. }) && !stale));
             (
+                excluded,
                 !definite,
                 if definite {
                     o.source.authority().max(u8::from(o.secondary))
@@ -363,14 +383,17 @@ pub fn normalize_name(name: &str) -> String {
         .collect()
 }
 
+/// Union-find that keeps, per group, the sources it holds records from.
 struct UnionFind {
     parent: Vec<usize>,
+    sources: Vec<Vec<SourceId>>,
 }
 
 impl UnionFind {
-    fn new(n: usize) -> Self {
+    fn new(sources: Vec<SourceId>) -> Self {
         Self {
-            parent: (0..n).collect(),
+            parent: (0..sources.len()).collect(),
+            sources: sources.into_iter().map(|s| vec![s]).collect(),
         }
     }
     fn find(&mut self, mut x: usize) -> usize {
@@ -380,12 +403,21 @@ impl UnionFind {
         }
         x
     }
-    fn union(&mut self, a: usize, b: usize) {
+    /// Join two groups, unless both already hold a record from the same
+    /// source. Returns whether they were joined.
+    fn union(&mut self, a: usize, b: usize) -> bool {
         let (ra, rb) = (self.find(a), self.find(b));
-        if ra != rb {
-            let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
-            self.parent[hi] = lo;
+        if ra == rb {
+            return false;
         }
+        if self.sources[ra].iter().any(|s| self.sources[rb].contains(s)) {
+            return false;
+        }
+        let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
+        self.parent[hi] = lo;
+        let moved = std::mem::take(&mut self.sources[hi]);
+        self.sources[lo].extend(moved);
+        true
     }
 }
 
@@ -677,6 +709,52 @@ mod tests {
         );
         assert_eq!(rows[0].status, RowStatus::UpdateAvailable);
         assert_eq!(rows[0].source, Some(SourceId::HomebrewCatalog));
+    }
+
+    #[test]
+    fn two_installs_are_never_joined_through_a_third_record() {
+        // Two app bundles (same source) linked indirectly through a catalog
+        // record carrying both of their keys: they stay separate rows.
+        let mut a = Observation::new(SourceId::MacAppBundles, "/Applications/A.app", "A");
+        a.identity.push(IdentityKey::InstallPath("/applications/a.app".into()));
+        let mut b = Observation::new(SourceId::MacAppBundles, "/Applications/B.app", "B");
+        b.identity.push(IdentityKey::BundleId("com.example.b".into()));
+        let mut c = Observation::new(SourceId::HomebrewCatalog, "x", "X");
+        c.identity.push(IdentityKey::InstallPath("/applications/a.app".into()));
+        c.identity.push(IdentityKey::BundleId("com.example.b".into()));
+        let rows = run(
+            &[
+                report(SourceId::MacAppBundles, vec![a, b], fresh()),
+                report(SourceId::HomebrewCatalog, vec![c], fresh()),
+            ],
+            &[],
+        );
+        assert_eq!(rows.len(), 2);
+    }
+
+    #[test]
+    fn catalog_never_decides_an_app_on_its_own_channel() {
+        let mut feed = Observation::new(SourceId::VendorFeeds, "/Applications/P.app", "P");
+        feed.identity.push(IdentityKey::InstallPath("/applications/p.app".into()));
+        feed.check = CheckResult::Unknown {
+            reason: "beta channel".into(),
+        };
+        feed.own_channel_only = true;
+        let mut cat = Observation::new(SourceId::HomebrewCatalog, "/Applications/P.app", "P");
+        cat.identity.push(IdentityKey::InstallPath("/applications/p.app".into()));
+        cat.check = CheckResult::Current { available: None };
+        let rows = run(
+            &[
+                report(SourceId::VendorFeeds, vec![feed], fresh()),
+                report(SourceId::HomebrewCatalog, vec![cat], fresh()),
+            ],
+            &[],
+        );
+        assert!(
+            matches!(rows[0].status, RowStatus::CouldntCheck { .. }),
+            "{:?}",
+            rows[0].status
+        );
     }
 
     #[test]

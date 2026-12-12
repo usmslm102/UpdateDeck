@@ -65,14 +65,30 @@ pub fn read_small_bytes(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
 /// A URL or install spec fit to show and store: no `user:password@`, no
 /// query string or fragment (which can hold tokens or signatures).
 pub fn redact_url(s: &str) -> String {
-    let (scheme, rest) = match s.find("://") {
-        Some(i) => (&s[..i + 3], &s[i + 3..]),
-        None => return s.split(['?', '#']).next().unwrap_or(s).to_string(),
+    if s.contains("://") {
+        updatedeck_core::redact::url(s)
+    } else {
+        s.split(['?', '#']).next().unwrap_or(s).to_string()
+    }
+}
+
+/// The lowercased host of an `http(s)://` URL, or `None` if it isn't one.
+pub fn url_host(url: &str) -> Option<String> {
+    let url = url.trim();
+    let rest = ["https://", "http://"].iter().find_map(|p| {
+        url.get(..p.len())
+            .filter(|s| s.eq_ignore_ascii_case(p))
+            .map(|_| &url[p.len()..])
+    })?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = if let Some(v6) = host_port.strip_prefix('[') {
+        v6.split(']').next()?
+    } else {
+        host_port.split(':').next()?
     };
-    let rest = rest.split(['?', '#']).next().unwrap_or(rest);
-    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-    let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    format!("{scheme}{authority}{path}")
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    (!host.is_empty()).then_some(host)
 }
 
 /// Lowercased, forward-slash path without a trailing slash: install paths on
@@ -135,7 +151,9 @@ pub fn same_magnitude(a: &str, b: &str) -> bool {
 }
 
 pub fn home_dir() -> Option<PathBuf> {
-    dirs::home_dir()
+    // A relative HOME would point programs and files at the working
+    // directory.
+    dirs::home_dir().filter(|h| h.is_absolute())
 }
 
 /// PATH for developer tools: the inherited PATH plus the usual per-user and
@@ -172,23 +190,38 @@ pub fn dev_observation(
     o.installed_version = installed;
     o.kind = kind.into();
     o.area = updatedeck_core::model::Area::Developer;
+    {
+        use updatedeck_core::model::{SourceId::*, VersionScheme};
+        o.version_scheme = match source {
+            NpmGlobal | PnpmGlobal | BunGlobal | CargoInstall => VersionScheme::SemVer,
+            UvTools | Pipx => VersionScheme::Pep440,
+            _ => VersionScheme::Generic,
+        };
+    }
     o
 }
 
-/// Compare an installed version with the registry's latest (semver-like).
-pub fn registry_check(installed: Option<&str>, latest: &str) -> updatedeck_core::model::CheckResult {
-    use updatedeck_core::model::{CheckResult, VersionScheme};
+/// Compare an installed version with the registry's latest.
+///
+/// `scheme` is the registry's own version rules (SemVer for npm and Cargo,
+/// PEP 440 for PyPI). Versions that don't follow them can't be compared.
+pub fn registry_check(
+    scheme: updatedeck_core::model::VersionScheme,
+    installed: Option<&str>,
+    latest: &str,
+) -> updatedeck_core::model::CheckResult {
+    use updatedeck_core::model::CheckResult;
     let Some(installed) = installed else {
         return CheckResult::Unknown {
             reason: "The installed version isn't known.".into(),
         };
     };
-    match updatedeck_core::version::compare(VersionScheme::Generic, installed, latest) {
+    match updatedeck_core::version::compare(scheme, installed, latest) {
         Some(std::cmp::Ordering::Less) => CheckResult::Outdated {
             available: latest.to_string(),
             security: None,
         },
-        Some(std::cmp::Ordering::Greater) if updatedeck_core::version::looks_prerelease(installed) => {
+        Some(std::cmp::Ordering::Greater) if updatedeck_core::version::is_prerelease(scheme, installed) => {
             prerelease_ahead(installed, latest)
         }
         Some(_) => CheckResult::Current {
@@ -213,6 +246,9 @@ pub fn prerelease_ahead(installed: &str, listed: &str) -> updatedeck_core::model
 /// Reason shown when developer-registry checks are turned off.
 pub const DEV_OFFLINE: &str = "Online checks for developer packages are turned off in Settings.";
 
+/// Why a Python tool or Bun package wasn't looked up by name.
+pub const NAMES_OFF: &str = "Not checked: looking this up sends its name to a public registry, which is off until you turn on \"Python tools and Bun packages\" in Settings.";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,11 +256,27 @@ mod tests {
     #[test]
     fn prerelease_ahead_of_stable_is_not_current() {
         use updatedeck_core::model::CheckResult;
+        use updatedeck_core::model::VersionScheme::{Pep440, SemVer};
         assert!(matches!(
-            registry_check(Some("5.0.0-beta.1"), "4.9.0"),
+            registry_check(SemVer, Some("5.0.0-beta.1"), "4.9.0"),
             CheckResult::Unknown { .. }
         ));
-        assert!(matches!(registry_check(Some("5.0.0"), "4.9.0"), CheckResult::Current { .. }));
+        assert!(matches!(
+            registry_check(SemVer, Some("5.0.0"), "4.9.0"),
+            CheckResult::Current { .. }
+        ));
+        assert!(matches!(
+            registry_check(SemVer, Some("1.0.0-20260101"), "1.0.0"),
+            CheckResult::Outdated { .. }
+        ));
+        assert!(matches!(
+            registry_check(Pep440, Some("1.0.dev1"), "1.0"),
+            CheckResult::Outdated { .. }
+        ));
+        assert!(matches!(
+            registry_check(Pep440, Some("1.0-foo"), "1.0"),
+            CheckResult::Unknown { .. }
+        ));
         assert!(same_magnitude("18446744073709551615", "9223372036854775808"), "no overflow");
     }
 

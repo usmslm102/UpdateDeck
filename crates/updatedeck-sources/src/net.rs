@@ -5,11 +5,13 @@
 //!   installer or other executable;
 //! * HTTPS only, including every redirect;
 //! * public internet only: an address an app's Info.plist names must not
-//!   reach this computer or its local network, so every connection whose
-//!   name resolves to a loopback, private, link-local or other non-public
-//!   address is refused (after each redirect too). With a proxy set in the
-//!   environment the proxy resolves names, so only address literals and
-//!   `localhost` can be refused up front;
+//!   reach this computer or its local network. Redirects are followed here,
+//!   not by the HTTP library, so every address (the first and each
+//!   redirect) is checked before it is requested, and every connection
+//!   whose name resolves to a loopback, private, link-local or other
+//!   non-public address is refused. With a proxy set in the environment the
+//!   proxy resolves names, so only address literals and local names can be
+//!   refused;
 //! * no cookies, no account, no machine identifiers: a generic User-Agent and
 //!   only what the URL itself says;
 //! * bounded: per-request timeout, response size limit, a few requests in
@@ -87,7 +89,8 @@ impl Http {
         let config = Agent::config_builder()
             .tls_config(tls)
             .https_only(true)
-            .max_redirects(6)
+            // Redirects are followed by `call`, which checks each address.
+            .max_redirects(0)
             .timeout_global(Some(timeout))
             .user_agent(USER_AGENT)
             .http_status_as_error(false)
@@ -98,24 +101,16 @@ impl Http {
 
     /// GET a text document (UTF-8, gzip accepted) of at most `max_bytes`.
     pub fn get_text(&self, url: &str, max_bytes: u64) -> Result<Fetched, NetError> {
-        check_url(url)?;
-        let mut resp = self
-            .agent
-            .get(url)
-            .header(
+        let (mut resp, final_url) = self.call(url, |u| {
+            self.agent.get(u).header(
                 "Accept",
                 "application/json, application/xml, text/xml, text/yaml, text/plain, */*;q=0.5",
             )
-            .call()
-            .map_err(|e| NetError::Transport(describe(&e)))?;
+        })?;
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(NetError::Status(status));
         }
-        let final_url = {
-            use ureq::ResponseExt;
-            resp.get_uri().to_string()
-        };
         let body = resp
             .body_mut()
             .with_config()
@@ -129,15 +124,66 @@ impl Http {
 impl Http {
     /// Where a URL ends up after redirects, without reading the page.
     pub fn final_url(&self, url: &str) -> Result<String, NetError> {
-        check_url(url)?;
-        let resp = self.agent.get(url).call().map_err(|e| NetError::Transport(describe(&e)))?;
+        let (resp, final_url) = self.call(url, |u| self.agent.get(u))?;
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(NetError::Status(status));
         }
-        use ureq::ResponseExt;
-        Ok(resp.get_uri().to_string())
+        Ok(final_url)
     }
+
+    /// Send a GET built by `request`, following up to [`MAX_REDIRECTS`]
+    /// redirects. Each address is checked with [`check_url`] before it is
+    /// requested. Returns the final response and its address.
+    fn call(
+        &self,
+        url: &str,
+        request: impl Fn(&str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody>,
+    ) -> Result<(ureq::http::Response<ureq::Body>, String), NetError> {
+        let mut current = url.trim().to_string();
+        for _ in 0..=MAX_REDIRECTS {
+            check_url(&current)?;
+            let resp = request(&current).call().map_err(|e| NetError::Transport(describe(&e)))?;
+            if !matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+                return Ok((resp, current));
+            }
+            let location = resp
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .ok_or_else(|| NetError::Transport("redirected without an address".into()))?;
+            current = resolve_location(&current, location)
+                .ok_or_else(|| NetError::Transport("redirected to an address that couldn't be read".into()))?;
+        }
+        Err(NetError::Transport("too many redirects".into()))
+    }
+}
+
+const MAX_REDIRECTS: usize = 6;
+
+/// The absolute address a `Location` header points to, relative to `base`.
+pub fn resolve_location(base: &str, location: &str) -> Option<String> {
+    let location = location.trim();
+    if location.is_empty() || location.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    if location.contains("://") {
+        return Some(location.to_string());
+    }
+    let scheme_end = base.find("://")? + 3;
+    let after = &base[scheme_end..];
+    let authority_end = scheme_end + after.find(['/', '?', '#']).unwrap_or(after.len());
+    if let Some(rest) = location.strip_prefix("//") {
+        return Some(format!("{}{rest}", &base[..scheme_end]));
+    }
+    let origin = &base[..authority_end];
+    if location.starts_with('/') {
+        return Some(format!("{origin}{location}"));
+    }
+    // Relative to the current path's folder.
+    let path = base[authority_end..].split(['?', '#']).next().unwrap_or("");
+    let dir = path.rfind('/').map_or("/", |i| &path[..=i]);
+    Some(format!("{origin}{dir}{location}"))
 }
 
 /// Result of a conditional GET.
@@ -165,15 +211,16 @@ impl Http {
         last_modified: Option<&str>,
         read: impl FnOnce(&mut dyn std::io::Read) -> Result<T, String>,
     ) -> Result<Conditional<T>, NetError> {
-        check_url(url)?;
-        let mut req = self.agent.get(url).header("Accept", "application/json");
-        if let Some(e) = etag {
-            req = req.header("If-None-Match", e);
-        }
-        if let Some(m) = last_modified {
-            req = req.header("If-Modified-Since", m);
-        }
-        let mut resp = req.call().map_err(|e| NetError::Transport(describe(&e)))?;
+        let (mut resp, _) = self.call(url, |u| {
+            let mut req = self.agent.get(u).header("Accept", "application/json");
+            if let Some(e) = etag {
+                req = req.header("If-None-Match", e);
+            }
+            if let Some(m) = last_modified {
+                req = req.header("If-Modified-Since", m);
+            }
+            req
+        })?;
         let status = resp.status().as_u16();
         if status == 304 {
             return Ok(Conditional::NotModified);
@@ -233,12 +280,21 @@ pub fn is_public(ip: IpAddr) -> bool {
             if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
                 return is_public_v4(Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8));
             }
+            // 6to4 (2002::/16) carries an IPv4 address too.
+            if s[0] == 0x2002 {
+                return is_public_v4(Ipv4Addr::new((s[1] >> 8) as u8, s[1] as u8, (s[2] >> 8) as u8, s[2] as u8));
+            }
             !(v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
                 || (s[0] & 0xfe00) == 0xfc00 // unique local
                 || (s[0] & 0xffc0) == 0xfe80 // link-local
+                || (s[0] & 0xffc0) == 0xfec0 // site-local (deprecated)
+                || (s[0] == 0x2001 && s[1] < 0x0200) // IETF special purpose: Teredo, benchmarking, ORCHID…
                 || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
+                || (s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0x0001) // local-use NAT64
+                || (s[0] == 0x0100 && s[1] == 0 && s[2] == 0 && s[3] == 0) // discard-only
+                || (s[0] == 0x3fff && s[1] < 0x1000) // documentation (2024)
                 || v6 == Ipv6Addr::from_bits(1))
         }
     }
@@ -367,6 +423,45 @@ mod tests {
         assert!(!is_public("::ffff:10.1.2.3".parse().unwrap()));
         assert!(!is_public("64:ff9b::a00:1".parse().unwrap()));
         assert!(is_public("2606:4700::1111".parse().unwrap()));
+        for ip in [
+            "64:ff9b:1::1",
+            "2001:2::1",
+            "2001::1",
+            "100::1",
+            "2002:c0a8:101::1",
+            "fec0::1",
+            "3fff::1",
+        ] {
+            assert!(!is_public(ip.parse().unwrap()), "{ip}");
+        }
+        assert!(is_public("2002:8c52:7003::1".parse().unwrap()), "6to4 of a public address");
+    }
+
+    #[test]
+    fn redirect_locations() {
+        let base = "https://github.com/o/r/releases/latest";
+        assert_eq!(
+            resolve_location(base, "https://github.com/o/r/releases/tag/v1").as_deref(),
+            Some("https://github.com/o/r/releases/tag/v1")
+        );
+        assert_eq!(
+            resolve_location(base, "/o/r/releases").as_deref(),
+            Some("https://github.com/o/r/releases")
+        );
+        assert_eq!(
+            resolve_location(base, "tag/v2").as_deref(),
+            Some("https://github.com/o/r/releases/tag/v2")
+        );
+        assert_eq!(
+            resolve_location(base, "//cdn.example.com/x").as_deref(),
+            Some("https://cdn.example.com/x")
+        );
+        assert_eq!(resolve_location(base, "https://a b"), None);
+        // Each hop is checked: a redirect to a local address is refused.
+        assert_eq!(
+            check_url(&resolve_location(base, "https://127.0.0.1/admin").unwrap()),
+            Err(NetError::NotPublic)
+        );
     }
 
     #[test]

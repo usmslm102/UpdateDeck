@@ -112,7 +112,9 @@ pub fn newest_in_index(index: &str, include_prerelease: bool) -> Option<String> 
         .filter_map(|l| serde_json::from_str::<IndexLine>(l).ok())
         .filter(|l| !l.yanked && (include_prerelease || !l.vers.contains('-')))
         .map(|l| l.vers)
-        .max_by(|a, b| version::compare(VersionScheme::Generic, a, b).unwrap_or(std::cmp::Ordering::Equal))
+        // Cargo versions are SemVer; ones that don't parse are skipped.
+        .filter(|v| version::compare(VersionScheme::SemVer, v, v).is_some())
+        .max_by(|a, b| version::compare(VersionScheme::SemVer, a, b).unwrap_or(std::cmp::Ordering::Equal))
 }
 
 pub fn crate_observation(c: &InstalledCrate, latest: Result<Option<String>, String>) -> Observation {
@@ -146,7 +148,7 @@ pub fn crate_observation(c: &InstalledCrate, latest: Result<Option<String>, Stri
             o.links
                 .push(Link::new("crates.io page", format!("https://crates.io/crates/{}", c.name)));
             match latest {
-                Ok(Some(v)) => registry_check(Some(&c.version), &v),
+                Ok(Some(v)) => registry_check(VersionScheme::SemVer, Some(&c.version), &v),
                 Ok(None) => CheckResult::Unknown {
                     reason: "crates.io lists no usable (non-yanked) version.".into(),
                 },
