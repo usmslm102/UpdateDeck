@@ -58,11 +58,38 @@ pub fn text(s: &str) -> String {
         let token = &rest[start..end];
         let body = token.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '\'']);
         out.push_str(&rest[..start]);
-        out.push_str(&url(body));
+        out.push_str(&urls_in_token(body));
         out.push_str(&token[body.len()..]);
         rest = &rest[end..];
     }
     out.push_str(rest);
+    out
+}
+
+/// [`url`] for each URL in a token with no whitespace, which can hold
+/// several (`https://a/x,https://user:pw@b/y`): it is split where each
+/// `scheme://` starts, so every authority loses its user part.
+fn urls_in_token(token: &str) -> String {
+    let mut starts: Vec<usize> = Vec::new();
+    let mut from = 0;
+    while let Some(i) = token[from..].find("://").map(|i| from + i) {
+        let start = token[..i]
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+            .last()
+            .map_or(i, |(j, _)| j);
+        starts.push(start.max(starts.last().copied().unwrap_or(0)));
+        from = i + 3;
+    }
+    if starts.len() <= 1 {
+        return url(token);
+    }
+    let mut out = token[..starts[0]].to_string();
+    for (n, &s) in starts.iter().enumerate() {
+        let e = starts.get(n + 1).copied().unwrap_or(token.len());
+        out.push_str(&url(&token[s..e]));
+    }
     out
 }
 
@@ -171,6 +198,16 @@ mod tests {
         assert_eq!(text("at https://h/a(1)/feed?key=s3cret)"), "at https://h/a(1)/feed)");
         assert_eq!(text("at https://h/it's?key=s3cret"), "at https://h/it's");
         assert_eq!(text("at 'https://u:p@h/x?k=s3cret'"), "at 'https://h/x'");
+        // Several URLs in one token.
+        assert_eq!(
+            text("tried https://first.example/a,https://user:s3cret@second.example/b and gave up"),
+            "tried https://first.example/a,https://second.example/b and gave up"
+        );
+        assert_eq!(
+            text("https://h/x?next=https://u:s3cret@evil.example/y"),
+            "https://h/xhttps://evil.example/y"
+        );
+        assert!(!text("a,https://u:s3cret@x/,git+ssh://v:s3cret@y/z").contains("s3cret"));
         assert_eq!(text("no urls here: a@b c?d"), "no urls here: a@b c?d");
         assert_eq!(text("ends with ://"), "ends with ://");
         assert_eq!(text("://x@y?z"), "://y");
@@ -199,7 +236,7 @@ mod tests {
         let mut r = SourceReport::failed(
             SourceId::NpmGlobal,
             SourceStatus::Failed {
-                reason: "GET https://h/?token=s3cret failed".into(),
+                reason: "GET https://h/a,https://user:s3cret@mirror.example/b failed".into(),
             },
             0,
             0,

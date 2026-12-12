@@ -228,30 +228,25 @@ fn with_clean_path(rest: &str) -> Option<String> {
     ))
 }
 
-/// RFC 3986 section 5.2.4, for an absolute path.
+/// RFC 3986 section 5.2.4, for an absolute path. Empty segments (`//`) are
+/// kept; a final `.` or `..` leaves a trailing slash.
 fn remove_dot_segments(path: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
     let segments: Vec<&str> = path.split('/').skip(1).collect();
     let last = segments.len().saturating_sub(1);
-    let mut trailing_slash = false;
     for (i, seg) in segments.iter().enumerate() {
         match *seg {
-            "." => trailing_slash = i == last,
+            "." => {}
             ".." => {
                 out.pop();
-                trailing_slash = i == last;
             }
-            s => {
-                out.push(s);
-                trailing_slash = false;
-            }
+            s => out.push(s),
+        }
+        if matches!(*seg, "." | "..") && i == last {
+            out.push("");
         }
     }
-    let mut p = format!("/{}", out.join("/"));
-    if trailing_slash && !p.ends_with('/') {
-        p.push('/');
-    }
-    p
+    format!("/{}", out.join("/"))
 }
 
 /// Result of a conditional GET.
@@ -541,6 +536,14 @@ mod tests {
         );
         assert_eq!(resolve_location(feed, "/x/../../y").as_deref(), Some("https://h.example/y"));
         assert_eq!(resolve_location(feed, "..").as_deref(), Some("https://h.example/a/"));
+        assert_eq!(resolve_location(feed, "/a//.").as_deref(), Some("https://h.example/a//"));
+        assert_eq!(resolve_location(feed, "/a//b/..").as_deref(), Some("https://h.example/a//"));
+        assert_eq!(resolve_location(feed, "/..").as_deref(), Some("https://h.example/"));
+        assert_eq!(resolve_location(feed, "/a/./b").as_deref(), Some("https://h.example/a/b"));
+        assert_eq!(
+            resolve_location(feed, "#frag").as_deref(),
+            Some("https://h.example/a/b/feed.xml?old=1#frag")
+        );
         assert_eq!(
             resolve_location("https://h.example", "f.xml").as_deref(),
             Some("https://h.example/f.xml")

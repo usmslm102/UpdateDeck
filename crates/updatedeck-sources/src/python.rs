@@ -41,19 +41,12 @@ pub struct PyTool {
 /// `UV_CONFIG_FILE` and `PIP_CONFIG_FILE`). A config file that exists but
 /// can't be read counts too: its contents are unknown.
 pub fn custom_index_setting() -> Option<String> {
-    for var in [
-        "UV_INDEX_URL",
-        "UV_DEFAULT_INDEX",
-        "UV_INDEX",
-        "UV_EXTRA_INDEX_URL",
-        "UV_FIND_LINKS",
-        "PIP_INDEX_URL",
-        "PIP_EXTRA_INDEX_URL",
-        "PIP_FIND_LINKS",
-    ] {
-        if std::env::var_os(var).is_some_and(|v| !v.is_empty() && !only_pypi(&v.to_string_lossy())) {
-            return Some(format!("the {var} environment variable"));
-        }
+    let mut vars: Vec<(String, String)> = std::env::vars_os()
+        .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
+        .collect();
+    vars.sort();
+    if let Some((var, _)) = vars.iter().find(|(k, v)| env_sets_custom_index(k, v)) {
+        return Some(format!("the {var} environment variable"));
     }
     let home = home_dir();
     let config = std::env::var_os("XDG_CONFIG_HOME")
@@ -87,6 +80,22 @@ pub fn custom_index_setting() -> Option<String> {
         }
     }
     None
+}
+
+/// Whether an environment variable points pip or uv away from PyPI:
+/// `PIP_INDEX_URL`, `UV_DEFAULT_INDEX`, `UV_FIND_LINKS` and the like with a
+/// value that isn't only PyPI, or `PIP_NO_INDEX` / `UV_NO_INDEX` set to
+/// anything but an explicit "off".
+pub fn env_sets_custom_index(name: &str, value: &str) -> bool {
+    let n = name.to_ascii_uppercase();
+    if !(n.starts_with("PIP_") || n.starts_with("UV_")) || value.trim().is_empty() {
+        return false;
+    }
+    if n.ends_with("NO_INDEX") {
+        return !matches!(value.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off");
+    }
+    let index_like = (n.contains("INDEX") && !n.ends_with("INDEX_STRATEGY")) || n.contains("FIND_LINKS");
+    index_like && !only_pypi(value)
 }
 
 /// Whether every address in a setting's value is PyPI itself (by exact
@@ -426,11 +435,24 @@ pub fn parse_pipx(json: &str) -> Result<Vec<PyTool>, String> {
                 continue;
             };
             let non_index = spec_is_non_index(&spec).then(|| format!("installed from {}", crate::util::redact_url(&spec)));
-            let pip_args: Vec<String> = main
-                .and_then(|m| m.get("pip_args"))
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
-                .unwrap_or_default();
+            // Absent is fine; present but not a list of strings is a record
+            // UpdateDeck doesn't understand, so the name isn't sent.
+            let raw_args = main.and_then(|m| m.get("pip_args")).filter(|v| !v.is_null());
+            let pip_args: Option<Vec<String>> = match raw_args {
+                None => Some(Vec::new()),
+                Some(v) => v
+                    .as_array()
+                    .and_then(|a| a.iter().map(|x| x.as_str().map(str::to_string)).collect()),
+            };
+            let Some(pip_args) = pip_args else {
+                out.push(PyTool {
+                    name: package,
+                    version: get("package_version"),
+                    non_index: None,
+                    unsure_index: Some("pipx's record of how it was installed is missing or unusual".into()),
+                });
+                continue;
+            };
             // `-i URL`, `-iURL`, `--index-url=URL`, `--extra-index-url`,
             // `--no-index`, `-f`, `--find-links`…: any index option at all.
             let unsure_index = pip_args
@@ -611,6 +633,21 @@ mod tests {
     }
 
     #[test]
+    fn index_environment_variables() {
+        assert!(env_sets_custom_index("PIP_NO_INDEX", "1"));
+        assert!(env_sets_custom_index("UV_NO_INDEX", "true"));
+        assert!(env_sets_custom_index("PIP_NO_INDEX", "yes please"));
+        assert!(!env_sets_custom_index("PIP_NO_INDEX", "0"));
+        assert!(!env_sets_custom_index("UV_NO_INDEX", "false"));
+        assert!(env_sets_custom_index("PIP_INDEX_URL", "https://pkgs.example.com/simple"));
+        assert!(env_sets_custom_index("UV_INDEX", "corp=https://pkgs.example.com/simple"));
+        assert!(!env_sets_custom_index("PIP_INDEX_URL", "https://pypi.org/simple"));
+        assert!(!env_sets_custom_index("UV_INDEX_STRATEGY", "unsafe-best-match"));
+        assert!(!env_sets_custom_index("PIP_TIMEOUT", "60"));
+        assert!(!env_sets_custom_index("PATH", "https://pkgs.example.com"));
+    }
+
+    #[test]
     fn pipx_index_options() {
         let rec = |args: &str, spec: &str| {
             format!(
@@ -622,6 +659,8 @@ mod tests {
             r#"["--index-url=https://p.example"]"#,
             r#"["--no-index"]"#,
             r#"["-f","./wheels"]"#,
+            r#""--index-url https://p.example""#,
+            r#"["--quiet", 7]"#,
         ] {
             assert!(parse_pipx(&rec(args, r#""t""#)).unwrap()[0].unsure_index.is_some(), "{args}");
         }

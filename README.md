@@ -136,7 +136,7 @@ Package managers answer from their own local catalogs. The checks below contact 
 | Homebrew's app catalog | The whole public cask catalog as one file (~2 MB compressed), revalidated with its ETag at most every 3 hours. **Nothing about your apps is sent**: matching happens on your Mac | `formulae.brew.sh/api/cask.json` |
 | GitHub releases (built-in list, apps you link) | Where `github.com/<owner>/<repo>/releases/latest` redirects (the newest release's tag); not the rate-limited API, and no download | github.com |
 | Developer packages | The newest version of each global package or toolchain. Package names go to the registries npm and pnpm are configured to use (as when you run `npm outdated -g`), and crate names to crates.io; packages npm leaves out of `npm outdated` are confirmed one by one with `npm view` | npm/pnpm (through your own npm config), crates.io's index, the Rust release servers (`rustup check`) |
-| Python tools and Bun packages (**off by default**) | The newest version of each uv/pipx tool and Bun global package, by name. These tools can be installed from a private index UpdateDeck can't always detect, so this check is opt-in. Even when it's on, a name is only sent when it plainly came from the public registry: with another registry or index configured (`.npmrc`, `bunfig.toml`, `pip.conf`, `uv.toml`, `UV_CONFIG_FILE`, `PIP_CONFIG_FILE`, or the matching environment variables), an unreadable config file, or an install record UpdateDeck can't read, the package is "Couldn't check" and its name isn't sent | PyPI, the npm registry |
+| Python tools and Bun packages (**off by default**) | The newest version of each uv/pipx tool and Bun global package, by name. These tools can be installed from a private index UpdateDeck can't always detect, so this check is opt-in. Even when it's on, a name is only sent when it plainly came from the public registry: with another registry or index configured (`.npmrc`, `bunfig.toml`, `pip.conf`, `uv.toml`, `UV_CONFIG_FILE`, `PIP_CONFIG_FILE`, the matching environment variables, or `PIP_NO_INDEX` / `UV_NO_INDEX`), an unreadable config file, or an install record UpdateDeck can't read, the package is "Couldn't check" and its name isn't sent | PyPI, the npm registry |
 | WinGet (Windows) | `winget list`, which refreshes WinGet's own catalogs. UpdateDeck never accepts WinGet's source agreements for you. The PowerShell module is loaded with `-ExecutionPolicy Bypass`, for that one process only, so that Windows' default policy doesn't block it; the script it runs is fixed text inside UpdateDeck | WinGet's configured sources |
 
 The rules for UpdateDeck's own requests (package managers it runs use their own settings):
@@ -308,7 +308,7 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
 **Developer packages (all platforms).** These appear in the Developer view, together with Homebrew formulae.
 - **npm:** each Node install in a known place (Homebrew, system, nvm, fnm, the Windows installer) is asked with its own npm, so `.npmrc` registries apply. Installs that share a global folder are listed once.
   - nvm and fnm installs get a command that activates the right Node first, such as `nvm use 24.22.1 && npm install -g npm@latest`.
-  - Linked and git installs are "Couldn't check".
+  - Linked, git and aliased (`name@npm:other`) installs are "Couldn't check".
 - **pnpm:** `pnpm ls -g` and `pnpm outdated -g`.
 - **Bun:** Bun's global `package.json`, compared with the npm registry's `latest` tag (only with "Python tools and Bun packages" on).
 - **cargo:** `~/.cargo/.crates2.json`, compared with the crates.io sparse index. Yanked and pre-release versions are skipped; git and path installs can't be checked.
@@ -330,7 +330,7 @@ A successful build is not proof that a scan works, so this section lists exactly
 | | macOS | Ubuntu | Windows |
 |---|---|---|---|
 | Build (release) | ✅ | ✅ (in a container) | ❌ never built: CI is set up to build it but hasn't run (the repository isn't published yet) |
-| Fixture/unit tests | ✅ 118 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ never run |
+| Fixture/unit tests | ✅ 119 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ never run |
 | Real scan, headless (`scan_report`) | ✅ | ✅ | ❌ |
 | Real scan in the GUI | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
 | 5,000-row smoke test | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |

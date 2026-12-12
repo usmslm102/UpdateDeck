@@ -143,8 +143,13 @@ pub fn parse_npm_ls(json: &str) -> Result<(Option<String>, Vec<GlobalPackage>), 
     if let Some(deps) = v.get("dependencies").and_then(Value::as_object) {
         for (name, d) in deps {
             let resolved = d.get("resolved").and_then(Value::as_str).unwrap_or("");
+            let real_name = d.get("name").and_then(Value::as_str);
             let non_registry = if d.get("link").and_then(Value::as_bool) == Some(true) || resolved.starts_with("file:") {
                 Some("linked from a local folder".to_string())
+            } else if let Some(real) = real_name.filter(|r| *r != name) {
+                // `npm i -g alias@npm:real`: looking up the alias name would
+                // check an unrelated package.
+                Some(format!("installed under the alias {name} for {real}"))
             } else if resolved.starts_with("git") || resolved.contains("github.com") && !resolved.contains("registry") {
                 Some(format!("installed from {}", crate::util::redact_url(resolved)))
             } else {
@@ -161,8 +166,10 @@ pub fn parse_npm_ls(json: &str) -> Result<(Option<String>, Vec<GlobalPackage>), 
 }
 
 /// Packages `outdated` listed: name → newest version (`None` when the entry
-/// had no usable version). A package missing from a successful check is up
-/// to date.
+/// had no usable version). [`package_observations`] reads a package missing
+/// from the map as up to date, so the map must only be complete evidence:
+/// pnpm reports registry failures as errors, but npm silently skips them,
+/// so npm's map is completed with `npm view` first (see [`NpmGlobal`]).
 pub type Outdated = BTreeMap<String, Option<String>>;
 
 /// `npm outdated -g --json` / `pnpm outdated -g --format json` → name → latest.
@@ -616,8 +623,17 @@ pub fn bun_packages(global: &Path) -> Option<Vec<GlobalPackage>> {
                         .ok()
                         .and_then(|b| serde_json::from_slice::<PackageJson>(&b).ok())
                         .and_then(|p| p.version);
-                let non_registry = (spec.contains(':') && !spec.starts_with("npm:"))
-                    .then(|| format!("installed from {}", crate::util::redact_url(spec)));
+                // An `npm:` alias installs another package under this name:
+                // looking up this name would check an unrelated package.
+                let non_registry = if let Some(real) = spec.strip_prefix("npm:") {
+                    Some(format!(
+                        "installed under the alias {name} for {}",
+                        crate::util::redact_url(real)
+                    ))
+                } else {
+                    spec.contains(':')
+                        .then(|| format!("installed from {}", crate::util::redact_url(spec)))
+                };
                 GlobalPackage {
                     name: name.clone(),
                     version: installed,
@@ -1023,6 +1039,26 @@ mod tests {
         assert!(custom_registry_scopes("[install]\nregistry = \"https://registry.npmjs.org/\"\n", true).is_empty());
         assert!(custom_registry_scopes("telemetry = false\n", true).is_empty());
         assert!(only_npmjs("\"https://registry.npmjs.org/\""));
+        // An alias installed with `npm i -g prettier@npm:@corp/fmt` is never
+        // looked up under the alias name.
+        let (_, aliased) = parse_npm_ls(
+            r#"{"path":"/g","dependencies":{"prettier":{"name":"@corp/fmt","version":"4.0.0"},"typescript":{"name":"typescript","version":"5.0.0"}}}"#,
+        )
+        .unwrap();
+        assert!(aliased[0].non_registry.as_deref().is_some_and(|w| w.contains("alias")));
+        assert!(aliased[1].non_registry.is_none());
+        let dir = std::env::temp_dir().join(format!("updatedeck-bun-alias-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("package.json"),
+            r#"{"dependencies":{"prettier":"npm:@corp/fmt@4.0.0","typescript":"^5.0.0"}}"#,
+        )
+        .unwrap();
+        let bun = bun_packages(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let p = bun.iter().find(|p| p.name == "prettier").unwrap();
+        assert!(p.non_registry.as_deref().is_some_and(|w| w.contains("alias")));
+        assert!(bun.iter().find(|p| p.name == "typescript").unwrap().non_registry.is_none());
         for ok in ["typescript", "@pnpm/exe", "lodash.merge", "JSONStream"] {
             assert!(is_npm_name(ok), "{ok}");
         }
