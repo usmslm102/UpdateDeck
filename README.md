@@ -66,7 +66,7 @@ Platform prerequisites:
     libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev
   ```
   You also need a Vulkan driver (Mesa is fine).
-- **Windows (experimental, not yet built or run on a real machine):** MSVC build tools and the Windows SDK.
+- **Windows (experimental, built on Windows Server 2025):** MSVC build tools and the Windows SDK.
 
 Command-line flags. These are for development; the app needs none of them.
 
@@ -345,11 +345,11 @@ A successful build is not proof that a scan works, so this section lists exactly
 
 | | macOS | Ubuntu | Windows |
 |---|---|---|---|
-| Build (release) | ✅ | ✅ (in a container) | Experimental, see CI results |
-| Fixture/unit tests | ✅ 117 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ never run |
-| Real scan, headless (`scan_report`) | ✅ | ✅ | ❌ |
+| Build (release) | ✅ | ✅ (container and CI) | ✅ (Windows Server 2025) |
+| Fixture/unit tests | ✅ 117 tests | ✅ CI | ✅ CI |
+| Real scan, headless (`scan_report`) | ✅ | ✅ | Partial (inventory only, WinGet agreements pending) |
 | Real scan in the GUI | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
-| 5,000-row smoke test | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
+| 5,000-row smoke test | ✅ | ✅ (Xvfb, software Vulkan) | ✅ CI |
 
 **macOS 26.7.3 on an Apple M4 (10 cores, 16 GB):**
 - After tightening source checks, a release scan with saved settings completed in 2.394 s. The first inventory arrived in 30 ms. Of 143 rows, 18 had updates, 78 were current and 47 could not be checked. Homebrew took 897 ms, App Store 114 ms, GitHub 1.802 s and app feeds 2.393 s (one unreadable). The optional cask catalog was disabled. npm (363 ms) and pnpm (39 ms) omitted download URLs for all three installed packages, so none received a public lookup. The positive registry comparison path was tested with fixtures.
@@ -402,10 +402,10 @@ A successful build is not proof that a scan works, so this section lists exactly
   - A rerun of APT on that container found 768 packages and 9 security updates.
 - The GUI was built in the container and run under Xvfb with Mesa lavapipe (software Vulkan). Those GUI timings measure a software renderer and are not representative of a real desktop.
 
-**Windows: not tested on a real machine.**
+**Windows Server 2025 (GitHub-hosted x64 runner).**
 - The WinGet text and JSON parsers and the registry-to-WinGet matching are covered by fixture tests.
 - Earlier, the `updatedeck-core` and `updatedeck-sources` crates type-checked for `x86_64-pc-windows-msvc` from macOS. Since online checks were added, the sources crate depends on `ring`, whose build script needs a Windows C toolchain, so that cross-check no longer runs on macOS. Only CI builds it now.
-- The developer-package sources (npm, pnpm, Bun, cargo, rustup, uv, pipx) have Windows paths in the code, but no Windows machine has run them.
+- The diagnostic found 59 installed app records, a Rust toolchain and a pipx tool. WinGet required source agreements, so UpdateDeck skipped catalog checks without accepting them.
 - App update feeds and the Mac App Store check are macOS-only.
 - GPUI's Windows build needs the Windows SDK. The CI workflow targets Windows Server 2025. Desktop and WinGet behavior still need testing on a Windows PC.
 
@@ -414,7 +414,7 @@ These still need a real-machine test:
 1. The `Microsoft.WinGet.Client` PowerShell path and the `winget list` fallback, against a real WinGet catalog, including a non-English locale.
 2. Reading the uninstall registry (HKLM 64/32-bit, HKCU) without admin rights.
 3. That WinGet's `ARP\Machine\X64\…` ids match the registry rows on a real machine.
-4. Building and running the GUI, the smoke test, and per-monitor DPI.
+4. A full GUI scan on a Windows desktop, including per-monitor DPI.
 5. Microsoft Store (msstore) rows and their Store link.
 
 On Ubuntu, a real desktop session (Wayland and X11 with hardware GPU drivers) is still untested, and so is a machine with phased updates pending.
@@ -484,7 +484,15 @@ Two subsequent macOS release smoke runs after the registry changes rendered 5,00
 | Scroll to the end / to the top | 6–14 ms / 17–34 ms |
 | Idle memory with 5,000 rows | 177–191 MB |
 
-Windows has not been measured.
+**Hosted runner measurements.** [CI run 48980672210](https://github.com/usmslm102/UpdateDeck/actions/runs/48980672210) produced all three archives. Each passed SHA-256 verification after download. These are single measurements from shared machines. The fixture and live diagnostic ran separately.
+
+| GitHub runner | First render (5,000 rows) | Idle memory | Full diagnostic | Source result |
+|---|---:|---:|---:|---|
+| macOS 15 arm64, 3 CPUs | 2,846 ms | 71.3 MB | 4.06 s | Homebrew 135 items in 4.06 s |
+| Ubuntu 24.04 x64, 4 CPUs | 2,847 ms | 192.5 MB | 7.11 s | APT 1,242 items in 581 ms |
+| Windows Server 2025 x64, 4 CPUs | 307 ms | 69.6 MB | 8.08 s | Installed apps 59 items in 27 ms. WinGet unavailable. |
+
+All three fixture runs recorded next-frame timings for all ten steps, including search, sorting and scrolling.
 
 To reproduce:
 
@@ -497,7 +505,7 @@ UPDATEDECK_DATA_DIR=$(mktemp -d) cargo run --release -- --metrics-out scan.json 
 
 - APT's security label means "APT lists the candidate in this release's `-security` suite". `apt list` names suites, not who publishes them, so a third-party repository you added that reuses a suite name would be labelled too.
 - Only APT on Ubuntu provides security evidence. Homebrew and WinGet updates are never labelled as security updates, even when they are.
-- Windows support is experimental: nothing has been built or run on Windows yet.
+- Windows support is experimental. CI verifies the build and fixture UI. A successful WinGet catalog scan on a Windows desktop is still pending.
 - An installed pre-release that is newer than the newest version a catalog, registry or GitHub release lists shows as "Couldn't check": those sources list stable releases, so they can't say whether a newer pre-release exists.
 - APT phased updates are not modelled. A phased-out candidate may be listed as an update that `apt upgrade` holds back.
 - Apps whose bundle uses a different version scheme from their cask show as "Couldn't check" when no build number settles it.
