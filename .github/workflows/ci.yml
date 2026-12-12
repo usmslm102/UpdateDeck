@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Read-only token: CI builds and tests, it never writes to the repository.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -25,7 +29,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      # Third-party actions are pinned to reviewed commits (tag in the comment).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -40,7 +45,7 @@ jobs:
       - name: Install Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Format
         run: cargo fmt --all --check
@@ -55,11 +60,11 @@ jobs:
         run: cargo build --release --locked -p updatedeck-gui
 
       # 5,000-row table smoke test in a real window. CI runners have no GPU:
-      # Linux renders through Mesa's software Vulkan under Xvfb. Timings from
-      # shared runners are indicative only.
+      # Linux renders through Mesa's software Vulkan under Xvfb. It must
+      # pass there; timings from shared runners are indicative only. macOS
+      # and Windows runners are reported but not yet required.
       - name: Smoke test (Linux)
         if: runner.os == 'Linux'
-        continue-on-error: true
         timeout-minutes: 5
         run: xvfb-run -a -s "-screen 0 1600x1000x24" ./target/release/updatedeck --smoke-test --metrics-out smoke-${{ runner.os }}.json
 
@@ -79,7 +84,7 @@ jobs:
         shell: bash
         run: cargo run --release --locked -p updatedeck-sources --example scan_report | tee scan-${{ runner.os }}.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: results-${{ runner.os }}
@@ -87,3 +92,17 @@ jobs:
             smoke-*.json
             scan-*.txt
           if-no-files-found: ignore
+
+  # Known vulnerabilities in locked dependencies (RustSec advisory database).
+  audit:
+    name: Dependency advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      # RUSTSEC-2024-0436: `paste` is unmaintained (no known vulnerability);
+      # it comes in through the GUI toolkit. Revisit when the toolkit drops it.
+      - name: cargo audit
+        run: cargo audit --deny warnings --ignore RUSTSEC-2024-0436

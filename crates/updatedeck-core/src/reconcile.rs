@@ -156,8 +156,12 @@ fn build_row(
     let deciding = *members
         .iter()
         .min_by_key(|&&i| {
-            let (o, _) = obs[i];
-            let definite = matches!(o.check, CheckResult::Outdated { .. } | CheckResult::Current { .. });
+            let (o, report) = obs[i];
+            // "Up to date" from a catalog of unknown or old age isn't an
+            // answer, so it can't outrank another source's.
+            let stale = matches!(report.freshness, Freshness::Stale { .. });
+            let definite =
+                matches!(o.check, CheckResult::Outdated { .. }) || (matches!(o.check, CheckResult::Current { .. }) && !stale);
             (
                 !definite,
                 if definite {
@@ -167,6 +171,10 @@ fn build_row(
                 },
                 check_rank(&o.check),
                 !o.source.checks_updates(),
+                // Then a fixed order, not the order reports arrived in, so
+                // the same evidence always shows the same answer.
+                o.source,
+                o.native_id.as_str(),
                 i,
             )
         })
@@ -243,7 +251,7 @@ fn build_row(
                     RowStatus::CouldntCheck {
                         reason: if *refreshed_at == 0 {
                             format!(
-                                "{}'s catalog has never been refreshed on this computer, so \"no update\" can't be trusted.",
+                                "UpdateDeck couldn't tell when {}'s catalog was last refreshed, so \"no update\" can't be trusted.",
                                 o.source.label()
                             )
                         } else {
@@ -669,5 +677,44 @@ mod tests {
         );
         assert_eq!(rows[0].status, RowStatus::UpdateAvailable);
         assert_eq!(rows[0].source, Some(SourceId::HomebrewCatalog));
+    }
+
+    #[test]
+    fn answer_does_not_depend_on_arrival_order_or_stale_catalogs() {
+        let obs = |source: SourceId, available: &str| {
+            let mut o = Observation::new(source, "/Applications/P.app", "P");
+            o.identity.push(IdentityKey::InstallPath("/applications/p.app".into()));
+            o.check = CheckResult::Outdated {
+                available: available.into(),
+                security: None,
+            };
+            o
+        };
+        let a = report(SourceId::Homebrew, vec![obs(SourceId::Homebrew, "2.0")], fresh());
+        let b = report(SourceId::VendorFeeds, vec![obs(SourceId::VendorFeeds, "2.1")], fresh());
+        let one = run(&[a.clone(), b.clone()], &[]);
+        let two = run(&[b, a], &[]);
+        assert_eq!(one[0].source, two[0].source);
+        assert_eq!(one[0].available_version, two[0].available_version);
+
+        // A stale "up to date" doesn't beat another source's answer.
+        let mut cur = Observation::new(SourceId::Homebrew, "p", "P");
+        cur.identity.push(IdentityKey::InstallPath("/applications/p.app".into()));
+        cur.check = CheckResult::Current { available: None };
+        let stale = report(
+            SourceId::Homebrew,
+            vec![cur],
+            Freshness::Stale {
+                refreshed_at: 0,
+                refresh_hint: "brew update".into(),
+            },
+        );
+        let catalog = report(
+            SourceId::HomebrewCatalog,
+            vec![obs(SourceId::HomebrewCatalog, "3.0")],
+            fresh(),
+        );
+        let rows = run(&[stale, catalog], &[]);
+        assert_eq!(rows[0].status, RowStatus::UpdateAvailable);
     }
 }

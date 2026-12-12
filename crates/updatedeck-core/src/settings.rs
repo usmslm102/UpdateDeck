@@ -1,5 +1,8 @@
-//! User settings, stored next to the scan cache. Small and forgiving: a
-//! missing or unreadable file means defaults.
+//! User settings, stored next to the scan cache. A missing file means
+//! defaults (first launch). A file that exists but can't be read means the
+//! person's choices are unknown, so every online check stays off until
+//! settings are saved again: a damaged file must never turn network
+//! access back on.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -16,11 +19,15 @@ pub struct OnlineChecks {
     pub app_feeds: bool,
     /// Apple's public App Store lookup for apps with an App Store receipt.
     pub app_store: bool,
-    /// Homebrew's public cask catalog (one file, downloaded whole), for apps
-    /// that declare no feed. Nothing about installed apps is sent.
+    /// Homebrew's public cask catalog (one file, downloaded whole). Ranks
+    /// below an app's own feed, the App Store and the installing package
+    /// manager. Nothing about installed apps is sent.
     pub app_catalog: bool,
     /// npm, PyPI, crates.io and toolchain servers for developer packages.
     pub dev_registries: bool,
+    /// WinGet (Windows): `winget list` refreshes WinGet's catalogs from the
+    /// network when they are older than a few minutes.
+    pub winget: bool,
 }
 
 impl Default for OnlineChecks {
@@ -30,6 +37,20 @@ impl Default for OnlineChecks {
             app_store: true,
             app_catalog: true,
             dev_registries: true,
+            winget: true,
+        }
+    }
+}
+
+impl OnlineChecks {
+    /// Every online check off.
+    pub fn none() -> Self {
+        Self {
+            app_feeds: false,
+            app_store: false,
+            app_catalog: false,
+            dev_registries: false,
+            winget: false,
         }
     }
 }
@@ -50,20 +71,32 @@ pub fn default_path() -> Option<PathBuf> {
     crate::cache::default_path().and_then(|p| p.parent().map(|d| d.join("settings.json")))
 }
 
-pub fn load(path: &Path) -> Settings {
-    std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+/// Settings from `path`, and a problem to show when the file exists but
+/// couldn't be read (then online checks are off).
+pub fn load(path: &Path) -> (Settings, Option<String>) {
+    let bytes = match crate::files::read_limited(path, 4 * 1024 * 1024) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Settings::default(), None),
+        Err(e) => return (fail_closed(), Some(format!("Couldn't read {} ({e}).", path.display()))),
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(s) => (s, None),
+        Err(e) => (fail_closed(), Some(format!("{} is damaged ({e}).", path.display()))),
+    }
 }
 
-pub fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+/// Defaults with every online check off.
+fn fail_closed() -> Settings {
+    Settings {
+        online: OnlineChecks::none(),
+        online_notice_seen: true,
+        ..Settings::default()
     }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(settings).map_err(std::io::Error::other)?)?;
-    std::fs::rename(tmp, path)
+}
+
+/// Write atomically and owner-only ([`crate::files::write_private`]).
+pub fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
+    crate::files::write_private(path, &serde_json::to_vec_pretty(settings).map_err(std::io::Error::other)?)
 }
 
 #[cfg(test)]
@@ -87,8 +120,13 @@ mod tests {
         s.online_notice_seen = true;
         s.github_repos.insert("io.example.app".into(), "example/app".into());
         save(&path, &s).unwrap();
-        assert_eq!(load(&path), s);
-        assert_eq!(load(&dir.join("missing.json")), Settings::default());
+        assert_eq!(load(&path), (s, None));
+        assert_eq!(load(&dir.join("missing.json")), (Settings::default(), None));
+        // A damaged file turns online checks off, and says so.
+        std::fs::write(&path, b"{ not json").unwrap();
+        let (damaged, problem) = load(&path);
+        assert_eq!(damaged.online, OnlineChecks::none());
+        assert!(problem.is_some());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

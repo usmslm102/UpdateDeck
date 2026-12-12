@@ -128,13 +128,19 @@ pub fn crate_observation(c: &InstalledCrate, latest: Result<Option<String>, Stri
     }
     o.check = match &c.source {
         CrateSource::Git(url) => CheckResult::Unknown {
-            reason: format!("Installed from git ({url}), which has no published versions to compare with."),
+            reason: format!(
+                "Installed from git ({}), which has no published versions to compare with.",
+                crate::util::redact_url(url)
+            ),
         },
         CrateSource::Path(p) => CheckResult::Unknown {
             reason: format!("Installed from a local folder ({p})."),
         },
         CrateSource::OtherRegistry(r) => CheckResult::Unknown {
-            reason: format!("Installed from another registry ({r}), which UpdateDeck doesn't read."),
+            reason: format!(
+                "Installed from another registry ({}), which UpdateDeck doesn't read.",
+                crate::util::redact_url(r)
+            ),
         },
         CrateSource::CratesIo => {
             o.links
@@ -150,7 +156,7 @@ pub fn crate_observation(c: &InstalledCrate, latest: Result<Option<String>, Stri
     };
     o.action = Some(match o.check {
         CheckResult::Outdated { .. } => NextAction::new(ActionKind::PackageManager, "Reinstall the newer version with cargo")
-            .command(format!("cargo install {}", c.name)),
+            .safe_command(&[&c.name], format!("cargo install {}", c.name)),
         CheckResult::Current { .. } => NextAction::none(),
         _ => NextAction::new(ActionKind::Manual, "Reinstall it from where it came from to update"),
     });
@@ -272,9 +278,8 @@ pub fn rustup_observation(l: &RustupLine) -> Observation {
     };
     o.action = Some(match (&l.available, is_self) {
         (Some(_), true) => NextAction::new(ActionKind::PackageManager, "Update rustup").command("rustup self update"),
-        (Some(_), false) => {
-            NextAction::new(ActionKind::PackageManager, "Update the toolchain").command(format!("rustup update {channel}"))
-        }
+        (Some(_), false) => NextAction::new(ActionKind::PackageManager, "Update the toolchain")
+            .safe_command(&[&channel], format!("rustup update {channel}")),
         (None, _) => NextAction::none(),
     });
     if !is_self {

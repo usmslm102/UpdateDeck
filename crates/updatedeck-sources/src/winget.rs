@@ -26,6 +26,9 @@ pub struct WinGetRow {
     pub id: String,
     pub version: String,
     pub available: Option<String>,
+    /// Whether WinGet says an update exists: `None` when it didn't say.
+    /// Kept apart from `available`, which WinGet may leave blank.
+    pub update: Option<bool>,
     pub source: Option<String>,
 }
 
@@ -87,11 +90,15 @@ pub fn parse_table(out: &str) -> Vec<WinGetRow> {
             continue;
         }
         let nonempty = |s: String| (!s.is_empty()).then_some(s);
+        let available = nonempty(field(c_avail));
         rows.push(WinGetRow {
             name: field(Some(c_name)),
             id,
             version: field(c_ver),
-            available: nonempty(field(c_avail)),
+            // The table only has an Available column when some package has
+            // an update, so a blank cell means "none".
+            update: Some(available.is_some()),
+            available,
             source: nonempty(field(c_src)),
         });
     }
@@ -105,8 +112,7 @@ struct PsPackage {
     id: String,
     installed_version: Option<String>,
     source: Option<String>,
-    #[serde(default)]
-    is_update_available: bool,
+    is_update_available: Option<bool>,
     available: Option<String>,
 }
 
@@ -125,11 +131,12 @@ pub fn parse_ps_json(out: &str) -> Result<Vec<WinGetRow>, String> {
         .into_iter()
         .map(|p| WinGetRow {
             name: p.name.unwrap_or_else(|| p.id.clone()),
-            available: if p.is_update_available {
+            available: if p.is_update_available == Some(true) {
                 p.available.filter(|a| !a.is_empty())
             } else {
                 None
             },
+            update: p.is_update_available,
             source: p.source.filter(|s| !s.is_empty()),
             version: p.installed_version.unwrap_or_default(),
             id: p.id,
@@ -185,7 +192,11 @@ pub fn observations(rows: &[WinGetRow], catalog_failed: bool) -> Vec<Observation
             o.provenance = None; // A catalog match doesn't prove WinGet installed it.
             o.notes.push(format!("Matched to the WinGet \"{source}\" catalog."));
             let store = source.eq_ignore_ascii_case("msstore");
-            let upgrade = if truncated {
+            let upgrade = if !truncated
+                && (!updatedeck_core::model::is_shell_safe_word(&r.id) || !updatedeck_core::model::is_shell_safe_word(&source))
+            {
+                None
+            } else if truncated {
                 o.notes.push(
                     "WinGet shortened this name or ID in its output; run `winget list` in a wide terminal to see it in full."
                         .into(),
@@ -202,10 +213,14 @@ pub fn observations(rows: &[WinGetRow], catalog_failed: bool) -> Vec<Observation
                 CheckResult::Unknown {
                     reason: format!("WinGet couldn't reach its \"{source}\" catalog during this check."),
                 }
-            } else if let Some(a) = &r.available {
+            } else if r.update == Some(true) {
                 CheckResult::Outdated {
-                    available: a.clone(),
+                    available: r.available.clone().unwrap_or_else(|| "newer".into()),
                     security: None,
+                }
+            } else if r.update.is_none() {
+                CheckResult::Unknown {
+                    reason: "WinGet didn't say whether an update is available.".into(),
                 }
             } else if incomparable {
                 CheckResult::Unknown {
@@ -249,8 +264,12 @@ Import-Module Microsoft.WinGet.Client; \
 Get-WinGetPackage | ForEach-Object { [pscustomobject]@{ Name=$_.Name; Id=$_.Id; InstalledVersion=$_.InstalledVersion; \
 Source=$_.Source; IsUpdateAvailable=$_.IsUpdateAvailable; Available=($_.AvailableVersions | Select-Object -First 1) } } | ConvertTo-Json -Compress";
 
-#[derive(Default)]
-pub struct WinGet;
+/// WinGet. `online: false` skips it: `winget list` contacts WinGet's
+/// catalogs, so it is an online check. Installed apps still appear through
+/// the Windows installed-apps source.
+pub struct WinGet {
+    pub online: bool,
+}
 
 impl SourceAdapter for WinGet {
     fn id(&self) -> SourceId {
@@ -260,6 +279,11 @@ impl SourceAdapter for WinGet {
         Duration::from_secs(120)
     }
     fn scan(&self, ctx: &ScanContext) -> Result<SourceOutput, AdapterError> {
+        if !self.online {
+            return Err(AdapterError::Unavailable(
+                "WinGet is turned off in Settings (it contacts WinGet's catalogs)".into(),
+            ));
+        }
         let mut notes = Vec::new();
         // 1. Structured output through the official PowerShell module.
         if let Some(ps) = find_program("powershell", &[r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"]) {
@@ -268,6 +292,9 @@ impl SourceAdapter for WinGet {
                 .args([
                     "-NoProfile",
                     "-NonInteractive",
+                    // Only for this process, which runs the fixed script
+                    // above: Windows' default policy (Restricted) would
+                    // otherwise refuse to load the module at all.
                     "-ExecutionPolicy",
                     "Bypass",
                     "-Command",
@@ -308,11 +335,19 @@ impl SourceAdapter for WinGet {
         })?;
         ctx.progress("Asking WinGet for installed packages…");
         let out = Cmd::new(winget.to_string_lossy())
-            .args(["list", "--accept-source-agreements", "--disable-interactivity"])
+            // No `--accept-source-agreements`: accepting WinGet's terms is the
+            // person's decision. Without it, WinGet fails until they have.
+            .args(["list", "--disable-interactivity"])
             .allow_nonzero()
             .run(&ctx.cancel, ctx.deadline)?;
         let rows = parse_table(&out.stdout);
         if rows.is_empty() {
+            let text = format!("{}\n{}", out.stdout, out.stderr).to_lowercase();
+            if text.contains("agreement") {
+                return Err(AdapterError::Unavailable(
+                    "WinGet's source agreements haven't been accepted yet. Run `winget list` once in a terminal and accept them; UpdateDeck won't accept them for you.".into(),
+                ));
+            }
             return Err(AdapterError::Failed(format!(
                 "couldn't read `winget list` output (exit code {:?}): {}",
                 out.code,
@@ -324,9 +359,16 @@ impl SourceAdapter for WinGet {
                     .unwrap_or("no output")
             )));
         }
-        let failed = out.stdout.contains("Failed when searching source") || out.stderr.contains("Failed when searching source");
+        // A failing exit code or a failed source means "no update" can't be
+        // trusted, whatever language WinGet's messages are in.
+        let failed = out.code != Some(0)
+            || out.stdout.contains("Failed when searching source")
+            || out.stderr.contains("Failed when searching source");
         if failed {
-            notes.push("WinGet reported that a catalog source failed to update; its results are not trusted as current.".into());
+            notes.push(format!(
+                "WinGet reported a problem (exit code {:?}); packages it lists as current are not trusted.",
+                out.code
+            ));
         }
         notes.push(format!("Ran `{} list`.", winget.display()));
         Ok(SourceOutput {
@@ -407,5 +449,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(one.len(), 1);
+    }
+
+    #[test]
+    fn update_flag_without_version_is_still_an_update() {
+        let rows = parse_ps_json(
+            r#"[{"Name":"A","Id":"A.A","InstalledVersion":"1.0","Source":"winget","IsUpdateAvailable":true,"Available":""},
+                {"Name":"B","Id":"B.B","InstalledVersion":"1.0","Source":"winget"}]"#,
+        )
+        .unwrap();
+        let obs = observations(&rows, false);
+        assert!(matches!(&obs[0].check, CheckResult::Outdated { available, .. } if available == "newer"));
+        assert!(
+            matches!(obs[1].check, CheckResult::Unknown { .. }),
+            "a missing update flag is not \"up to date\""
+        );
     }
 }

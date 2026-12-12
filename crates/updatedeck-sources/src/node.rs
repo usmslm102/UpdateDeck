@@ -78,6 +78,10 @@ pub fn node_installs() -> Vec<NodeInstall> {
         (r"C:\Program Files\nodejs", "installer"),
     ] {
         let p = PathBuf::from(prefix);
+        // Each platform's paths are relative on the others.
+        if !p.is_absolute() {
+            continue;
+        }
         if let Ok(real) = std::fs::canonicalize(&p)
             && let Some(i) = install_at(&real, format!("Node ({label})"), None)
         {
@@ -100,7 +104,10 @@ pub fn node_installs() -> Vec<NodeInstall> {
             for d in dirs {
                 let ver = d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 let prefix = if manager == "fnm" { d.join("installation") } else { d.clone() };
-                let hint = Some(format!("{manager} use {}", ver.trim_start_matches('v')));
+                // The version comes from a folder name: only a plain word
+                // goes into a suggested command.
+                let plain = ver.trim_start_matches('v');
+                let hint = updatedeck_core::model::is_shell_safe_word(plain).then(|| format!("{manager} use {plain}"));
                 if let Some(i) = install_at(&prefix, format!("Node {} ({manager})", ver.trim_start_matches('v')), hint) {
                     v.push(i);
                 }
@@ -133,7 +140,7 @@ pub fn parse_npm_ls(json: &str) -> Result<(Option<String>, Vec<GlobalPackage>), 
             let non_registry = if d.get("link").and_then(Value::as_bool) == Some(true) || resolved.starts_with("file:") {
                 Some("linked from a local folder".to_string())
             } else if resolved.starts_with("git") || resolved.contains("github.com") && !resolved.contains("registry") {
-                Some(format!("installed from {resolved}"))
+                Some(format!("installed from {}", crate::util::redact_url(resolved)))
             } else {
                 None
             };
@@ -147,13 +154,17 @@ pub fn parse_npm_ls(json: &str) -> Result<(Option<String>, Vec<GlobalPackage>), 
     Ok((path, out))
 }
 
+/// Packages `outdated` listed: name → newest version (`None` when the entry
+/// had no usable version). A package missing from a successful check is up
+/// to date.
+pub type Outdated = BTreeMap<String, Option<String>>;
+
 /// `npm outdated -g --json` / `pnpm outdated -g --format json` → name → latest.
-/// An `error` object (offline, registry failure) is an error.
-pub fn parse_outdated(json: &str) -> Result<BTreeMap<String, String>, String> {
+/// An `error` object (offline, registry failure) is an error, and so is
+/// anything that isn't a JSON object: a check that didn't finish must not
+/// read as "nothing is outdated".
+pub fn parse_outdated(json: &str) -> Result<Outdated, String> {
     let trimmed = json.trim();
-    if trimmed.is_empty() {
-        return Ok(BTreeMap::new());
-    }
     let v: Value = serde_json::from_str(trimmed).map_err(|e| format!("unexpected output ({e})"))?;
     if let Some(err) = v.get("error") {
         let summary = err
@@ -163,15 +174,39 @@ pub fn parse_outdated(json: &str) -> Result<BTreeMap<String, String>, String> {
             .unwrap_or("the registry couldn't be reached");
         return Err(summary.lines().next().unwrap_or("").to_string());
     }
-    let mut out = BTreeMap::new();
-    if let Some(map) = v.as_object() {
-        for (name, d) in map {
-            if let Some(latest) = d.get("latest").and_then(Value::as_str) {
-                out.insert(name.clone(), latest.to_string());
-            }
-        }
+    let map = v.as_object().ok_or("unexpected output (not a JSON object)")?;
+    Ok(map
+        .iter()
+        .map(|(name, d)| {
+            let latest = d.get("latest").and_then(Value::as_str).filter(|l| !l.trim().is_empty());
+            (name.clone(), latest.map(str::to_string))
+        })
+        .collect())
+}
+
+/// The whole `outdated` run: exit code 0 means nothing is outdated, 1 means
+/// some packages are (both npm and pnpm); anything else, or no output where
+/// some was due, is a failed check.
+pub fn outdated_from_run(stdout: &str, stderr: &str, code: Option<i32>) -> Result<Outdated, String> {
+    let last_err = || {
+        stderr
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("no output")
+            .trim()
+            .to_string()
+    };
+    match code {
+        Some(0) if stdout.trim().is_empty() && stderr.trim().is_empty() => Ok(Outdated::new()),
+        Some(0 | 1) if !stdout.trim().is_empty() => parse_outdated(stdout),
+        Some(0 | 1) => Err(last_err()),
+        Some(c) => match parse_outdated(stdout) {
+            Err(e) if !stdout.trim().is_empty() => Err(e),
+            _ => Err(format!("exit code {c}: {}", last_err())),
+        },
+        None => Err("it was stopped".into()),
     }
-    Ok(out)
 }
 
 /// Turn inventory plus outdated info into observations.
@@ -179,7 +214,7 @@ pub fn package_observations(
     source: SourceId,
     scope: &str,
     packages: &[GlobalPackage],
-    outdated: Result<&BTreeMap<String, String>, &str>,
+    outdated: Result<&Outdated, &str>,
     upgrade: &dyn Fn(&str) -> String,
     kind: &str,
     registry_page: bool,
@@ -202,19 +237,24 @@ pub fn package_observations(
                     Err(reason) => CheckResult::Unknown {
                         reason: reason.to_string(),
                     },
-                    Ok(map) => match map.get(&p.name) {
-                        Some(latest) => registry_check(p.version.as_deref(), latest),
+                    Ok(map) => match (map.get(&p.name), &p.version) {
+                        (Some(Some(latest)), _) => registry_check(p.version.as_deref(), latest),
+                        (Some(None), _) => CheckResult::Unknown {
+                            reason: format!("{scope} listed it as outdated but didn't say which version is newest."),
+                        },
                         // Not listed as outdated after a successful check.
-                        None => CheckResult::Current {
-                            available: p.version.clone(),
+                        (None, Some(v)) => CheckResult::Current {
+                            available: Some(v.clone()),
+                        },
+                        (None, None) => CheckResult::Unknown {
+                            reason: format!("{scope} didn't report which version is installed."),
                         },
                     },
                 }
             };
             o.action = Some(match &o.check {
-                CheckResult::Outdated { .. } => {
-                    NextAction::new(ActionKind::PackageManager, "Update the global package").command(upgrade(&p.name))
-                }
+                CheckResult::Outdated { .. } => NextAction::new(ActionKind::PackageManager, "Update the global package")
+                    .safe_command(&[&p.name], upgrade(&p.name)),
                 CheckResult::Current { .. } => NextAction::none(),
                 _ => NextAction::new(ActionKind::Manual, "Reinstall it from where it came from to update"),
             });
@@ -276,7 +316,7 @@ impl SourceAdapter for NpmGlobal {
             } else {
                 let deadline = (Instant::now() + Duration::from_secs(30)).min(ctx.deadline);
                 let out = npm(&["outdated", "-g", "--json"], deadline)?;
-                parse_outdated(&out.stdout).map_err(|e| format!("npm couldn't check the registry: {e}"))
+                outdated_from_run(&out.stdout, &out.stderr, out.code).map_err(|e| format!("npm couldn't check the registry: {e}"))
             };
             let hint = inst.activate_hint.clone();
             let upgrade = |name: &str| match &hint {
@@ -392,11 +432,11 @@ impl SourceAdapter for PnpmGlobal {
         let outdated = if !self.online {
             Err(DEV_OFFLINE.to_string())
         } else if packages.is_empty() {
-            Ok(BTreeMap::new())
+            Ok(Outdated::new())
         } else {
             ctx.progress("Asking the registry for newer versions…");
             let out = run(&["outdated", "-g", "--format", "json"], 30)?;
-            parse_outdated(&out.stdout).map_err(|e| format!("pnpm couldn't check the registry: {e}"))
+            outdated_from_run(&out.stdout, &out.stderr, out.code).map_err(|e| format!("pnpm couldn't check the registry: {e}"))
         };
         let observations = package_observations(
             SourceId::PnpmGlobal,
@@ -450,7 +490,8 @@ pub fn bun_packages(global: &Path) -> Option<Vec<GlobalPackage>> {
                     .ok()
                     .and_then(|b| serde_json::from_slice::<PackageJson>(&b).ok())
                     .and_then(|p| p.version);
-                let non_registry = (spec.contains(':') && !spec.starts_with("npm:")).then(|| format!("installed from {spec}"));
+                let non_registry = (spec.contains(':') && !spec.starts_with("npm:"))
+                    .then(|| format!("installed from {}", crate::util::redact_url(spec)));
                 GlobalPackage {
                     name: name.clone(),
                     version: installed,
@@ -459,6 +500,59 @@ pub fn bun_packages(global: &Path) -> Option<Vec<GlobalPackage>> {
             })
             .collect(),
     )
+}
+
+/// Where Bun is told to install from, when that isn't the public npm
+/// registry: for every package (`None` scope) or for one `@scope`. Read from
+/// the environment, `.npmrc` and `bunfig.toml` in the home folder.
+pub fn bun_custom_registries() -> Vec<(Option<String>, String)> {
+    let mut found = Vec::new();
+    for var in ["BUN_CONFIG_REGISTRY", "NPM_CONFIG_REGISTRY", "npm_config_registry"] {
+        if std::env::var(var).is_ok_and(|v| !v.trim().is_empty() && !v.contains("registry.npmjs.org")) {
+            found.push((None, format!("the {var} environment variable")));
+        }
+    }
+    let Some(home) = home_dir() else { return found };
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+    for f in [home.join(".npmrc"), home.join(".bunfig.toml"), config.join(".bunfig.toml")] {
+        if let Ok(text) = crate::util::read_small(&f, 1024 * 1024) {
+            for scope in custom_registry_scopes(&text) {
+                found.push((scope, f.display().to_string()));
+            }
+        }
+    }
+    found
+}
+
+/// Registry settings in an `.npmrc` or `bunfig.toml` that aren't the public
+/// npm registry: `None` for the default registry, `Some("@scope")` for one
+/// scope.
+pub fn custom_registry_scopes(text: &str) -> Vec<Option<String>> {
+    let mut out = Vec::new();
+    let mut section = String::new();
+    for l in text.lines() {
+        let l = l.trim();
+        if l.starts_with('[') {
+            section = l.trim_matches(['[', ']']).trim().to_string();
+            continue;
+        }
+        let Some((k, v)) = l.split_once('=') else { continue };
+        let (k, v) = (k.trim().trim_matches('"'), v.trim());
+        if v.contains("registry.npmjs.org") {
+            continue;
+        }
+        if k == "registry" && (section.is_empty() || section == "install") {
+            out.push(None);
+        } else if let Some(scope) = k.strip_suffix(":registry").filter(|s| s.starts_with('@')) {
+            out.push(Some(scope.to_string()));
+        } else if section == "install.scopes" && !k.is_empty() {
+            let scope = if k.starts_with('@') { k.to_string() } else { format!("@{k}") };
+            out.push(Some(scope));
+        }
+    }
+    out
 }
 
 /// npm registry document URL for a package's `latest` tag.
@@ -479,8 +573,23 @@ impl SourceAdapter for BunGlobal {
         let Some(dir) = dir else {
             return Err(AdapterError::Unavailable("Bun has no global packages here".into()));
         };
-        let packages =
+        let mut packages =
             bun_packages(&dir).ok_or_else(|| AdapterError::Failed("couldn't read Bun's global package.json".into()))?;
+        // Packages Bun may have taken from a private registry aren't looked
+        // up on the public one: their names stay on this computer.
+        let custom = bun_custom_registries();
+        for p in packages.iter_mut().filter(|p| p.non_registry.is_none()) {
+            let scope = p
+                .name
+                .split('/')
+                .next()
+                .filter(|s| s.starts_with('@') && p.name.contains('/'));
+            if let Some((_, file)) = custom.iter().find(|(s, _)| s.is_none() || s.as_deref() == scope) {
+                p.non_registry = Some(format!(
+                    "another registry is set in {file}; UpdateDeck only checks the public npm registry, so it didn't send this name anywhere"
+                ));
+            }
+        }
         let latest: BTreeMap<String, Result<String, String>> = if self.online {
             ctx.progress(format!("Checking {} Bun packages with the npm registry…", packages.len()));
             let http = Http::new(Duration::from_secs(15));
@@ -507,8 +616,8 @@ impl SourceAdapter for BunGlobal {
         let observations = packages
             .iter()
             .map(|p| {
-                let single: BTreeMap<String, String> = match latest.get(&p.name) {
-                    Some(Ok(v)) => BTreeMap::from([(p.name.clone(), v.clone())]),
+                let single: Outdated = match latest.get(&p.name) {
+                    Some(Ok(v)) => BTreeMap::from([(p.name.clone(), Some(v.clone()))]),
                     _ => BTreeMap::new(),
                 };
                 let err = match latest.get(&p.name) {
@@ -560,7 +669,7 @@ mod tests {
         let linked = pkgs.iter().find(|p| p.name == "my-cli").unwrap();
         assert!(linked.non_registry.is_some());
         let outdated = parse_outdated(NPM_OUTDATED).unwrap();
-        assert_eq!(outdated.get("npm").map(String::as_str), Some("12.2.3"));
+        assert_eq!(outdated.get("npm").cloned().flatten().as_deref(), Some("12.2.3"));
 
         let obs = package_observations(
             SourceId::NpmGlobal,
@@ -608,7 +717,47 @@ mod tests {
     #[test]
     fn empty_outdated_means_nothing_outdated() {
         assert!(parse_outdated("{}\n").unwrap().is_empty());
-        assert!(parse_outdated("").unwrap().is_empty());
+        assert!(outdated_from_run("{}\n", "", Some(0)).unwrap().is_empty());
+        assert!(outdated_from_run("", "", Some(0)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn failed_outdated_runs_are_errors_not_up_to_date() {
+        // Authentication failure: exit 1, nothing on stdout.
+        assert!(outdated_from_run("", "npm ERR! code E401\nnpm ERR! Unable to authenticate", Some(1)).is_err());
+        // Exit 0 with only an error message.
+        assert!(outdated_from_run("", "ERR_PNPM_FETCH_401", Some(0)).is_err());
+        // Other exit codes, even with an object.
+        assert!(outdated_from_run("{}", "", Some(2)).is_err());
+        assert!(outdated_from_run("", "", None).is_err());
+        // Unexpected shapes.
+        assert!(parse_outdated("[]").is_err());
+        assert!(parse_outdated("not json").is_err());
+        // A record with no `latest` is unknown, not dropped.
+        let o = parse_outdated(r#"{"left-pad":{"current":"1.0.0"}}"#).unwrap();
+        assert_eq!(o.get("left-pad"), Some(&None));
+        let (_, pkgs) = parse_npm_ls(NPM_LS).unwrap();
+        let mut odd = Outdated::new();
+        odd.insert("typescript".into(), None);
+        let obs = package_observations(SourceId::NpmGlobal, "n", &pkgs, Ok(&odd), &|n| n.into(), "npm package", true);
+        let ts = obs.iter().find(|o| o.name == "typescript").unwrap();
+        assert!(matches!(ts.check, CheckResult::Unknown { .. }));
+    }
+
+    #[test]
+    fn registry_settings() {
+        assert_eq!(custom_registry_scopes("registry=https://npm.example.com/\n"), vec![None]);
+        assert_eq!(
+            custom_registry_scopes("@corp:registry=https://npm.example.com/\nregistry=https://registry.npmjs.org/\n"),
+            vec![Some("@corp".to_string())]
+        );
+        assert_eq!(
+            custom_registry_scopes(
+                "[install]\nregistry = \"https://npm.example.com/\"\n[install.scopes]\ncorp = \"https://npm.example.com/\"\n"
+            ),
+            vec![None, Some("@corp".to_string())]
+        );
+        assert!(custom_registry_scopes("save-exact=true\n").is_empty());
     }
 
     #[test]
@@ -619,7 +768,7 @@ mod tests {
         assert_eq!(pkgs[0].version.as_deref(), Some("12.26.0"));
         assert!(pkgs[1].non_registry.is_some(), "link: is not from the registry");
         let outdated = parse_outdated(r#"{"@pnpm/exe":{"current":"12.26.0","latest":"12.29.0","wanted":"12.26.0"}}"#).unwrap();
-        assert_eq!(outdated["@pnpm/exe"], "12.29.0");
+        assert_eq!(outdated["@pnpm/exe"].as_deref(), Some("12.29.0"));
     }
 
     #[test]

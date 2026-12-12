@@ -114,6 +114,8 @@ pub struct Dashboard {
     area_totals: [usize; 2],
     settings: Settings,
     settings_path: Option<std::path::PathBuf>,
+    /// Settings couldn't be read or saved: shown until a save succeeds.
+    settings_problem: Option<String>,
     selected: Option<AppRow>,
     /// The selected app's bundle, for linking it to GitHub (by row key).
     github_target: Option<(String, Option<GithubTarget>)>,
@@ -171,12 +173,15 @@ impl Dashboard {
         } else {
             None
         };
-        let settings = match &settings_path {
+        let (settings, settings_problem) = match &settings_path {
             Some(p) => settings::load(p),
-            None => Settings {
-                online_notice_seen: true,
-                ..Default::default()
-            },
+            None => (
+                Settings {
+                    online_notice_seen: true,
+                    ..Default::default()
+                },
+                None,
+            ),
         };
         let mut this = Self {
             focus,
@@ -190,6 +195,7 @@ impl Dashboard {
             area_totals: [0; 2],
             settings,
             settings_path,
+            settings_problem: settings_problem.map(|p| format!("{p} Online checks are off until you change Settings.")),
             selected: None,
             github_target: None,
             origin: DataOrigin::Empty,
@@ -357,15 +363,16 @@ impl Dashboard {
         cx.notify();
     }
 
+    /// Saved right away, in order: the file is a few hundred bytes, and a
+    /// background save could finish after a later one and undo it.
     fn save_settings(&mut self, cx: &mut Context<Self>) {
-        if let Some(path) = self.settings_path.clone() {
-            let s = self.settings.clone();
-            cx.background_spawn(async move {
-                if let Err(e) = settings::save(&path, &s) {
-                    eprintln!("could not save settings: {e}");
-                }
-            })
-            .detach();
+        if let Some(path) = &self.settings_path {
+            self.settings_problem = settings::save(path, &self.settings).err().map(|e| {
+                format!(
+                    "Couldn't save settings to {} ({e}). Your changes last until UpdateDeck quits.",
+                    path.display()
+                )
+            });
         }
         cx.notify();
     }
@@ -704,7 +711,8 @@ impl Dashboard {
                         d.set_filter(Filter::Group(Group::CouldntCheck), cx);
                         select_first(d, w, cx);
                         if let Some(t) = d.github_target() {
-                            d.open_github_dialog(t, w, cx);
+                            let s = updatedeck_sources::github::suggest_repos(&t.path);
+                            d.show_github_dialog(t, s, w, cx);
                         }
                     }),
                 ),
@@ -1023,6 +1031,20 @@ impl Dashboard {
                     .into_any_element(),
             );
         }
+        if let Some(problem) = &self.settings_problem {
+            return Some(
+                strip(true)
+                    .child(div().flex_1().child(problem.clone()))
+                    .child(
+                        Button::new("problem-settings")
+                            .xsmall()
+                            .ghost()
+                            .label("Settings…")
+                            .on_click(cx.listener(|this, _, window, cx| this.open_settings_dialog(window, cx))),
+                    )
+                    .into_any_element(),
+            );
+        }
         if self.settings.online_notice_seen {
             return None;
         }
@@ -1237,11 +1259,30 @@ impl Dashboard {
         Some(section.into_any_element())
     }
 
+    /// Looks for suggestions off the UI thread (it reads the app's
+    /// executable, which can be large), then opens the dialog.
     fn open_github_dialog(&mut self, target: GithubTarget, window: &mut Window, cx: &mut Context<Self>) {
+        let path = target.path.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let suggestions = cx
+                .background_spawn(async move { updatedeck_sources::github::suggest_repos(&path) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.show_github_dialog(target, suggestions, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    fn show_github_dialog(
+        &mut self,
+        target: GithubTarget,
+        suggestions: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         use updatedeck_sources::github;
         let current = self.settings.github_repos.get(&target.bundle_id).cloned();
-        // Reads the app's executable; fast enough to do on click.
-        let suggestions = github::suggest_repos(&target.path);
         let initial = current.or_else(|| suggestions.first().cloned()).unwrap_or_default();
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("owner/repo, or a github.com link"));
         input.update(cx, |s, cx| s.set_value(initial, window, cx));
@@ -1346,7 +1387,7 @@ impl Dashboard {
             let body = v_flex()
                 .gap_4()
                 .child(div().text_sm().child(
-                    "UpdateDeck is read-only: it never downloads or installs anything. These checks only ask for version information. Turn one off and the apps it covers show as \"Couldn't check\" with the reason.",
+                    "UpdateDeck is read-only: it never downloads or installs anything. These checks only ask for version information. Turn one off and the apps it covers show as \"Couldn't check\" with the reason, unless another source can answer.",
                 ))
                 .child(row(
                     "set-feeds",
@@ -1365,7 +1406,7 @@ impl Dashboard {
                 .child(row(
                     "set-catalog",
                     "Homebrew's app catalog",
-                    "For apps with no feed of their own, compares against Homebrew's public catalog of about 8,000 Mac apps, whether or not you use Homebrew. The catalog is downloaded as one file and matched on this computer; nothing about your apps is sent.",
+                    "Compares apps against Homebrew's public catalog of about 8,000 Mac apps, whether or not you use Homebrew. An app's own feed, the App Store or the package manager that installed it takes precedence. The catalog is downloaded as one file and matched on this computer; nothing about your apps is sent.",
                     current.app_catalog,
                     |o, v| o.app_catalog = v,
                 ))
@@ -1376,6 +1417,15 @@ impl Dashboard {
                     current.dev_registries,
                     |o, v| o.dev_registries = v,
                 ))
+                .when(cfg!(windows), |b| {
+                    b.child(row(
+                        "set-winget",
+                        "WinGet",
+                        "Runs `winget list`, which refreshes WinGet's package catalogs from the network. Turned off, installed apps are still listed from Windows' own records.",
+                        current.winget,
+                        |o, v| o.winget = v,
+                    ))
+                })
                 .child(div().text_sm().text_color(muted).child("Changes apply the next time you check."));
             dialog.title("Settings").w(px(560.)).child(body)
         });

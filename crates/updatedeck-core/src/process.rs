@@ -3,9 +3,11 @@
 //! blocks a scan.
 
 use std::io::Read;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// Shared cancellation flag.
@@ -112,11 +114,21 @@ impl Cmd {
         let mut command = Command::new(&self.program);
         command
             .args(&self.args)
+            // A fixed working directory: tools such as npm read config files
+            // from the current directory, which must not be wherever
+            // UpdateDeck happened to be started.
+            .current_dir(neutral_dir())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         for (k, v) in &self.env {
             command.env(k, v);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            // Own process group, so helpers the tool starts are stopped too.
+            command.process_group(0);
         }
         #[cfg(windows)]
         {
@@ -129,40 +141,76 @@ impl Cmd {
             _ => ProcessError::Io(format!("could not start {}: {e}", self.program)),
         })?;
 
-        let mut out_pipe = child.stdout.take().expect("piped stdout");
-        let mut err_pipe = child.stderr.take().expect("piped stderr");
-        let out_thread = std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _ = out_pipe.read_to_end(&mut buf);
-            buf
+        let out_pipe = child.stdout.take().expect("piped stdout");
+        let err_pipe = child.stderr.take().expect("piped stderr");
+        let (tx, rx) = mpsc::channel::<(bool, Captured)>();
+        let tx2 = tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send((false, read_capped(out_pipe)));
         });
-        let err_thread = std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _ = err_pipe.read_to_end(&mut buf);
-            buf
+        std::thread::spawn(move || {
+            let _ = tx2.send((true, read_capped(err_pipe)));
         });
 
+        let stop = |child: &mut std::process::Child| {
+            kill_tree(child);
+            let _ = child.wait();
+        };
         let status = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) => {}
-                Err(e) => return Err(ProcessError::Io(e.to_string())),
+                Err(e) => {
+                    stop(&mut child);
+                    return Err(ProcessError::Io(e.to_string()));
+                }
             }
             if cancel.is_cancelled() {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&mut child);
                 return Err(ProcessError::Cancelled);
             }
             if Instant::now() >= deadline {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&mut child);
                 return Err(ProcessError::TimedOut);
             }
             std::thread::sleep(Duration::from_millis(15));
         };
 
-        let stdout = String::from_utf8_lossy(&out_thread.join().unwrap_or_default()).into_owned();
-        let stderr = String::from_utf8_lossy(&err_thread.join().unwrap_or_default()).into_owned();
+        // The output is complete when both pipes close. A helper that kept
+        // them open after the tool exited must not hold the scan past its
+        // deadline.
+        let (mut stdout, mut stderr) = (None, None);
+        while stdout.is_none() || stderr.is_none() {
+            if cancel.is_cancelled() {
+                kill_tree(&mut child);
+                return Err(ProcessError::Cancelled);
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                kill_tree(&mut child);
+                return Err(ProcessError::TimedOut);
+            }
+            match rx.recv_timeout(left.min(Duration::from_millis(50))) {
+                Ok((false, c)) => stdout = Some(c),
+                Ok((true, c)) => stderr = Some(c),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        let take = |c: Option<Captured>, which: &str| -> Result<String, ProcessError> {
+            match c {
+                Some(Captured::Bytes(b)) => Ok(String::from_utf8_lossy(&b).into_owned()),
+                Some(Captured::TooLarge) => Err(ProcessError::Io(format!(
+                    "{} wrote more than {} MB to {which}",
+                    self.program,
+                    MAX_OUTPUT / (1024 * 1024)
+                ))),
+                Some(Captured::Failed(e)) => Err(ProcessError::Io(format!("could not read {which}: {e}"))),
+                None => Err(ProcessError::Io(format!("could not read {which}"))),
+            }
+        };
+        let stdout = take(stdout, "stdout")?;
+        let stderr = take(stderr, "stderr")?;
         let code = status.code();
         if !status.success() && !self.allow_nonzero {
             let message = if stderr.trim().is_empty() {
@@ -183,6 +231,67 @@ impl Cmd {
         }
         Ok(ProcessOutput { stdout, stderr, code })
     }
+}
+
+/// Most output kept from one stream; package lists are far smaller.
+const MAX_OUTPUT: usize = 64 * 1024 * 1024;
+
+enum Captured {
+    Bytes(Vec<u8>),
+    TooLarge,
+    Failed(String),
+}
+
+/// Read a pipe to the end, keeping at most [`MAX_OUTPUT`] bytes (the rest is
+/// drained so the tool doesn't block writing).
+fn read_capped(mut r: impl Read) -> Captured {
+    let mut buf = Vec::new();
+    let mut chunk = vec![0u8; 64 * 1024];
+    let mut too_large = false;
+    loop {
+        match r.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if buf.len() + n > MAX_OUTPUT {
+                    too_large = true;
+                } else if !too_large {
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Captured::Failed(e.to_string()),
+        }
+    }
+    if too_large { Captured::TooLarge } else { Captured::Bytes(buf) }
+}
+
+fn neutral_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(std::env::temp_dir)
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from("/")
+    }
+}
+
+/// Stop the tool and everything it started (its process group on Unix).
+fn kill_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        if let Ok(pid) = i32::try_from(child.id()) {
+            // SAFETY: plain syscall; a negative pid names the process group
+            // created for this child by `process_group(0)`.
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+        }
+    }
+    let _ = child.kill();
 }
 
 #[cfg(all(test, unix))]
@@ -217,6 +326,25 @@ mod tests {
             .arg("5")
             .run(&token, Instant::now() + Duration::from_secs(10));
         assert!(matches!(r, Err(ProcessError::Cancelled)));
+    }
+
+    #[test]
+    fn helper_holding_the_pipe_does_not_outlive_the_deadline() {
+        // The shell exits at once; its background child keeps stdout open.
+        let start = Instant::now();
+        let r = Cmd::new("sh")
+            .args(["-c", "sleep 30 & echo started"])
+            .run(&CancelToken::new(), Instant::now() + Duration::from_millis(400));
+        assert!(matches!(r, Err(ProcessError::TimedOut)), "{r:?}");
+        assert!(start.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn runs_in_a_fixed_directory() {
+        let r = Cmd::new("pwd")
+            .run(&CancelToken::new(), Instant::now() + Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(r.stdout.trim(), "/");
     }
 
     #[test]

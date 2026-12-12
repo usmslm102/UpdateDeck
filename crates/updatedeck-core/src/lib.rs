@@ -9,6 +9,7 @@
 //!   matching, deduplication, status and next action.
 //! * [`process`]: subprocess runner that honors cancellation and deadlines.
 //! * [`cache`]: last-known inventory on disk, so the UI renders instantly.
+//! * [`files`]: owner-only, atomic, size-limited files in the data folder.
 //! * [`matrix`]: the coverage matrix (detect / check / guide / apply).
 //! * [`fixture`]: deterministic synthetic data for UI and performance tests.
 //!
@@ -17,6 +18,7 @@
 
 pub mod cache;
 pub mod engine;
+pub mod files;
 pub mod fixture;
 pub mod matrix;
 pub mod model;

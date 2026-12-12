@@ -494,6 +494,9 @@ pub fn catalog_verdict(info: &BundleInfo, e: &CaskEntry, macos: Option<&str>) ->
             available: shown,
             security: None,
         },
+        Some(Ordering::Greater) if version::looks_prerelease(installed) => {
+            crate::util::prerelease_ahead(installed, &marketing)
+        }
         Some(_) if e.deprecated => CheckResult::Unknown {
             reason: "Homebrew has deprecated this app's catalog entry, so it may no longer follow new releases and “no update” can't be trusted.".into(),
         },
@@ -583,20 +586,14 @@ struct StoredIndex {
 }
 
 fn load_index(path: &Path, platform: &Platform) -> Option<StoredIndex> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = updatedeck_core::files::read_limited(path, 64 * 1024 * 1024).ok()?;
     let idx: StoredIndex = serde_json::from_slice(&bytes).ok()?;
     (idx.format == INDEX_FORMAT && idx.platform == platform.tag() && !idx.entries.is_empty()).then_some(idx)
 }
 
 fn save_index(path: &Path, idx: &StoredIndex) {
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let tmp = path.with_extension("json.tmp");
-    if let Ok(bytes) = serde_json::to_vec(idx)
-        && std::fs::write(&tmp, bytes).is_ok()
-    {
-        let _ = std::fs::rename(tmp, path);
+    if let Ok(bytes) = serde_json::to_vec(idx) {
+        let _ = updatedeck_core::files::write_private(path, &bytes);
     }
 }
 

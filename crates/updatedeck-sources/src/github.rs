@@ -97,8 +97,35 @@ pub fn version_from_tag(tag: &str, app_name: &str) -> Option<String> {
     let app = squash(app_name);
     let ok = matches!(prefix.as_str(), "" | "v" | "release" | "releasev" | "version" | "versionv")
         || (!app.is_empty() && (prefix == app || prefix == format!("{app}v")));
-    let v = tag[i..].trim();
-    (ok && !v.is_empty()).then(|| v.to_string())
+    if !ok {
+        return None;
+    }
+    plain_version(&tag[i..])
+}
+
+/// The version part of a tag, if it is only a version: numbers, plus
+/// pre-release words (`-beta.2`, `rc1`). A trailing `-stable`, `-release`
+/// or `-final` is dropped (`4.3-stable` → `4.3`). Anything else
+/// (`2.0.0-windows`, `1.4-cli`) names a variant or another product, so the
+/// tag isn't trusted.
+pub fn plain_version(v: &str) -> Option<String> {
+    let mut v = v.trim();
+    for suffix in ["-stable", "-release", "-final", ".stable", ".final"] {
+        if v.len() > suffix.len() && v[v.len() - suffix.len()..].eq_ignore_ascii_case(suffix) {
+            v = &v[..v.len() - suffix.len()];
+        }
+    }
+    if v.is_empty() || !v.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let only_versionish = v
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|w| !w.is_empty())
+        .all(version::looks_prerelease);
+    let allowed_chars = v
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'));
+    (only_versionish && allowed_chars).then(|| v.to_string())
 }
 
 /// `desktop-v2025.1.0` → (`desktop-v`, `2025.1.0`): the text before the
@@ -116,7 +143,10 @@ pub fn tag_version(tag: &str, app_name: &str, prefix: Option<&str>) -> Option<St
     match prefix {
         Some(p) => {
             let (pre, v) = split_tag(tag)?;
-            pre.eq_ignore_ascii_case(p).then(|| v.to_string())
+            if !pre.eq_ignore_ascii_case(p) {
+                return None;
+            }
+            plain_version(v)
         }
         None => version_from_tag(tag, app_name),
     }
@@ -189,6 +219,7 @@ pub fn release_verdict(installed: Option<&str>, tag: &str, app_name: &str, prefi
             available: latest,
             security: None,
         },
+        Some(Ordering::Greater) if version::looks_prerelease(installed) => crate::util::prerelease_ahead(installed, &latest),
         Some(_) => CheckResult::Current { available: Some(latest) },
         None => CheckResult::Unknown {
             reason: format!("Couldn't compare {installed} with the release tag {tag}."),
@@ -253,7 +284,9 @@ pub fn find_known<'a>(list: &'a [KnownApp], app_file_name: &str, bundle_id: Opti
 pub fn suggest_repos(app: &Path) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let name = app.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-    let plist = plist::Value::from_file(app.join("Contents/Info.plist")).ok();
+    let plist = crate::util::read_small_bytes(&app.join("Contents/Info.plist"), 8 * 1024 * 1024)
+        .ok()
+        .and_then(|b| plist::Value::from_reader(std::io::Cursor::new(b)).ok());
     let dict = plist.as_ref().and_then(|p| p.as_dictionary());
     let get = |k: &str| dict.and_then(|d| d.get(k)).and_then(|v| v.as_string()).map(str::to_string);
     // 1. `io.github.owner.repo` (GitHub Pages naming).
@@ -271,10 +304,18 @@ pub fn suggest_repos(app: &Path) -> Vec<String> {
     }
     // 2. github.com addresses inside the app's own executable whose repository
     //    name resembles the app's (libraries' addresses don't).
-    if let Some(exe) = get("CFBundleExecutable") {
+    // The executable must be a file name inside the app's own MacOS folder.
+    let exe = get("CFBundleExecutable")
+        .filter(|e| !e.is_empty() && e != "." && e != ".." && !e.contains(['/', '\\', '\0']))
+        .map(|e| app.join("Contents/MacOS").join(e))
+        .filter(|p| match (std::fs::canonicalize(p), std::fs::canonicalize(app)) {
+            (Ok(real), Ok(root)) => real.starts_with(root),
+            _ => false,
+        });
+    if let Some(exe) = exe {
         let app_sq = squash(&name);
         let mut found: Vec<(usize, String)> = Vec::new();
-        scan_github_addresses(&app.join("Contents/MacOS").join(exe), &mut |repo| {
+        scan_github_addresses(&exe, &mut |repo| {
             let r_sq = squash(repo.split('/').nth(1).unwrap_or(""));
             // Same name give or take a short word ("mac-", "-app"): strings
             // in a binary often run together, and libraries with a longer
@@ -283,7 +324,8 @@ pub fn suggest_repos(app: &Path) -> Vec<String> {
                 && r_sq.len() >= 3
                 && r_sq.len().abs_diff(app_sq.len()) <= 4
                 && (r_sq.contains(&app_sq) || app_sq.contains(&r_sq));
-            if similar && !found.iter().any(|(_, f)| f.eq_ignore_ascii_case(&repo)) {
+            // Bounded: a binary can name thousands of repositories.
+            if similar && found.len() < 64 && !found.iter().any(|(_, f)| f.eq_ignore_ascii_case(&repo)) {
                 // Closer names rank first.
                 found.push((r_sq.len().abs_diff(app_sq.len()), repo));
             }
@@ -325,6 +367,10 @@ fn scan_github_addresses(path: &Path, f: &mut dyn FnMut(String)) {
     /// the boundary is seen whole.
     const OVERLAP: usize = 192;
     const MAX_BYTES: u64 = 1024 * 1024 * 1024;
+    // Only a regular file: opening a FIFO would wait for a writer.
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return;
+    }
     let Ok(mut file) = std::fs::File::open(path) else { return };
     let finder = memchr::memmem::Finder::new(PAT);
     let mut buf = vec![0u8; CHUNK + OVERLAP];
@@ -564,6 +610,11 @@ mod tests {
         assert_eq!(version_from_tag("Mac-Setup-v6.1.0", "Mac Setup").as_deref(), Some("6.1.0"));
         assert_eq!(version_from_tag("cua-spaces-v0.41.71", "CuaDriver"), None);
         assert_eq!(version_from_tag("nightly", "X"), None);
+        assert_eq!(version_from_tag("4.3-stable", "Godot").as_deref(), Some("4.3"));
+        assert_eq!(version_from_tag("v1.5.0-rc.1", "X").as_deref(), Some("1.5.0-rc.1"));
+        assert_eq!(version_from_tag("v2.0.0-windows", "X"), None, "a platform variant");
+        assert_eq!(version_from_tag("v1.4-cli", "X"), None);
+        assert_eq!(tag_version("desktop-v2025.1.0-linux", "X", Some("desktop-v")), None);
     }
 
     #[test]

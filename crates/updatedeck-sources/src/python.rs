@@ -7,6 +7,12 @@
 //! PyPI-installed tools are compared with PyPI's JSON API (`info.version`,
 //! the latest release). Tools installed from git, a URL or a local folder
 //! can't be checked and say so.
+//!
+//! A tool's name is only sent to PyPI when it plainly came from PyPI. When
+//! uv or pip is set up with another package index (a company's private
+//! index, say), or the install record can't be read, the name stays on this
+//! computer: a private tool's name shouldn't reach a public server, and a
+//! public package with the same name would be a different project.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -25,6 +31,73 @@ pub struct PyTool {
     pub version: Option<String>,
     /// Installed from git, a URL or a path.
     pub non_index: Option<String>,
+    /// Why it may not come from PyPI (another index is configured, or the
+    /// install record is missing): not checked, and its name isn't sent.
+    pub unsure_index: Option<String>,
+}
+
+/// Settings that point uv or pip at a package index other than PyPI, if any:
+/// environment variables, then uv's and pip's config files.
+pub fn custom_index_setting() -> Option<String> {
+    let not_pypi = |v: &str| !v.trim().is_empty() && !v.contains("pypi.org") && !v.contains("pythonhosted.org");
+    for var in [
+        "UV_INDEX_URL",
+        "UV_DEFAULT_INDEX",
+        "UV_INDEX",
+        "UV_EXTRA_INDEX_URL",
+        "UV_FIND_LINKS",
+        "PIP_INDEX_URL",
+        "PIP_EXTRA_INDEX_URL",
+        "PIP_FIND_LINKS",
+    ] {
+        if std::env::var(var).is_ok_and(|v| not_pypi(&v)) {
+            return Some(format!("the {var} environment variable"));
+        }
+    }
+    let home = home_dir();
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home.as_ref().map(|h| h.join(".config")));
+    let mut files: Vec<PathBuf> = Vec::new();
+    if let Some(c) = &config {
+        files.push(c.join("uv/uv.toml"));
+        files.push(c.join("pip/pip.conf"));
+    }
+    if let Some(h) = &home {
+        files.push(h.join(".pip/pip.conf"));
+        files.push(h.join("Library/Application Support/pip/pip.conf"));
+    }
+    if let Some(d) = dirs::config_dir() {
+        files.push(d.join("uv/uv.toml"));
+        files.push(d.join("pip/pip.ini"));
+    }
+    files.extend(["/etc/uv/uv.toml", "/etc/pip.conf", "/etc/xdg/pip/pip.conf"].map(PathBuf::from));
+    for f in files {
+        let Ok(text) = crate::util::read_small(&f, 1024 * 1024) else {
+            continue;
+        };
+        if index_config_is_custom(&text) {
+            return Some(f.display().to_string());
+        }
+    }
+    None
+}
+
+/// Whether a uv.toml or pip.conf sets a package index other than PyPI.
+pub fn index_config_is_custom(text: &str) -> bool {
+    text.lines().any(|l| {
+        let l = l.trim();
+        if l.starts_with("[[index]]") {
+            return true;
+        }
+        let Some((k, v)) = l.split_once('=') else { return false };
+        let k = k.trim().trim_matches('"').replace('_', "-");
+        matches!(
+            k.as_str(),
+            "index-url" | "extra-index-url" | "default-index" | "find-links" | "index"
+        ) && !v.contains("pypi.org")
+            && !v.contains("pythonhosted.org")
+    })
 }
 
 /// PyPI's normalized project name.
@@ -76,9 +149,9 @@ pub fn uv_receipt_source(receipt: &str, tool: &str) -> Option<String> {
             .and_then(|n| n.as_str())
             .is_some_and(|n| pypi_name(n) == pypi_name(tool))
     })?;
-    for key in ["git", "url", "path", "directory", "editable"] {
+    for key in ["git", "url", "path", "directory", "editable", "index"] {
         if let Some(src) = req.get(key).and_then(|s| s.as_str()) {
-            return Some(format!("installed from {src}"));
+            return Some(format!("installed from {}", crate::util::redact_url(src)));
         }
     }
     None
@@ -109,7 +182,7 @@ fn check_tools(
         ctx.progress(format!("Checking {} tools with PyPI…", tools.len()));
         let http = Http::new(Duration::from_secs(15));
         crate::net::map_parallel(tools, 6, ctx, |t| {
-            if t.non_index.is_some() {
+            if t.non_index.is_some() || t.unsure_index.is_some() {
                 return Err(String::new());
             }
             http.get_text(&pypi_url(&t.name), 16 * 1024 * 1024)
@@ -129,6 +202,12 @@ fn check_tools(
                 CheckResult::Unknown {
                     reason: format!("Not from PyPI ({why}), so there's no published version to compare with."),
                 }
+            } else if let Some(why) = &t.unsure_index {
+                CheckResult::Unknown {
+                    reason: format!(
+                        "It may not come from PyPI ({why}). UpdateDeck only checks PyPI, so it didn't send this tool's name anywhere."
+                    ),
+                }
             } else {
                 o.links.push(Link::new(
                     "PyPI page",
@@ -144,7 +223,8 @@ fn check_tools(
             };
             o.action = Some(match o.check {
                 CheckResult::Outdated { .. } => {
-                    NextAction::new(ActionKind::PackageManager, "Upgrade the tool").command(upgrade(&t.name))
+                    NextAction::new(ActionKind::PackageManager, "Upgrade the tool")
+                        .safe_command(&[&t.name], upgrade(&t.name))
                 }
                 CheckResult::Current { .. } => NextAction::none(),
                 _ => NextAction::new(ActionKind::Manual, "Reinstall it from where it came from to update"),
@@ -182,17 +262,27 @@ impl SourceAdapter for UvTools {
         let uv = find_program("uv", &known).ok_or_else(|| AdapterError::Unavailable("uv is not installed".into()))?;
         let listed = parse_uv_tool_list(&run_tool(&uv, &["tool", "list"], ctx)?);
         let dir = uv_tool_dir();
+        let custom = custom_index_setting();
         let tools: Vec<PyTool> = listed
             .into_iter()
             .map(|(name, version)| {
-                let non_index = dir
-                    .as_ref()
-                    .and_then(|d| std::fs::read_to_string(d.join(&name).join("uv-receipt.toml")).ok())
-                    .and_then(|r| uv_receipt_source(&r, &name));
+                let receipt = dir.as_ref().and_then(|d| {
+                    // `name` comes from uv's output: keep it a single folder name.
+                    let safe = !name.is_empty() && !name.contains(['/', '\\']) && name != "..";
+                    safe.then(|| crate::util::read_small(&d.join(&name).join("uv-receipt.toml"), 1024 * 1024).ok())
+                        .flatten()
+                });
+                let non_index = receipt.as_deref().and_then(|r| uv_receipt_source(r, &name));
+                let unsure_index = match (&receipt, &custom) {
+                    (None, _) => Some("uv's install record for it couldn't be read".to_string()),
+                    (_, Some(c)) => Some(format!("another package index is set in {c}")),
+                    _ => None,
+                };
                 PyTool {
                     name,
                     version,
                     non_index,
+                    unsure_index,
                 }
             })
             .collect();
@@ -240,11 +330,24 @@ pub fn parse_pipx(json: &str) -> Result<Vec<PyTool>, String> {
             let get = |k: &str| main.and_then(|m| m.get(k)).and_then(Value::as_str).map(str::to_string);
             let package = get("package").unwrap_or_else(|| name.clone());
             let spec = get("package_or_url").unwrap_or_else(|| package.clone());
-            let non_index = spec_is_non_index(&spec).then(|| format!("installed from {spec}"));
+            let non_index = spec_is_non_index(&spec).then(|| format!("installed from {}", crate::util::redact_url(&spec)));
+            let pip_args: Vec<String> = main
+                .and_then(|m| m.get("pip_args"))
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .unwrap_or_default();
+            let unsure_index = pip_args
+                .iter()
+                .any(|a| {
+                    let a = a.split('=').next().unwrap_or(a);
+                    matches!(a, "-i" | "--index-url" | "--extra-index-url" | "-f" | "--find-links")
+                })
+                .then(|| "it was installed with another package index".to_string());
             out.push(PyTool {
                 name: package,
                 version: get("package_version"),
                 non_index,
+                unsure_index,
             });
         }
     }
@@ -272,7 +375,12 @@ impl SourceAdapter for Pipx {
             ],
         )
         .ok_or_else(|| AdapterError::Unavailable("pipx is not installed".into()))?;
-        let tools = parse_pipx(&run_tool(&pipx, &["list", "--json"], ctx)?).map_err(AdapterError::Failed)?;
+        let mut tools = parse_pipx(&run_tool(&pipx, &["list", "--json"], ctx)?).map_err(AdapterError::Failed)?;
+        if let Some(c) = custom_index_setting() {
+            for t in tools.iter_mut().filter(|t| t.unsure_index.is_none()) {
+                t.unsure_index = Some(format!("another package index is set in {c}"));
+            }
+        }
         let observations = check_tools(
             SourceId::Pipx,
             &tools,
@@ -337,5 +445,24 @@ mod tests {
         assert!(!spec_is_non_index("httpie"));
         assert!(spec_is_non_index("mytool @ https://example.com/mytool.whl"));
         assert!(spec_is_non_index("./local/project"));
+        let private = r#"{"venvs":{"inhouse":{"metadata":{"main_package":{"package":"inhouse","package_or_url":"inhouse","package_version":"1.0","pip_args":["--index-url","https://pkgs.example.com/simple"]}}}}}"#;
+        assert!(parse_pipx(private).unwrap()[0].unsure_index.is_some());
+    }
+
+    #[test]
+    fn custom_index_configs() {
+        assert!(index_config_is_custom(
+            "[global]\nindex-url = https://pkgs.example.com/simple\n"
+        ));
+        assert!(index_config_is_custom(
+            "[[index]]\nname = \"corp\"\nurl = \"https://pkgs.example.com\"\n"
+        ));
+        assert!(index_config_is_custom("index-url = \"https://pkgs.example.com/simple\"\n"));
+        assert!(!index_config_is_custom(
+            "[global]\nindex-url = https://pypi.org/simple\ntimeout = 60\n"
+        ));
+        assert!(!index_config_is_custom("python-preference = \"managed\"\n"));
+        let indexed = "[tool]\nrequirements = [{ name = \"inhouse\", index = \"https://pkgs.example.com/simple\" }]\n";
+        assert!(uv_receipt_source(indexed, "inhouse").is_some());
     }
 }

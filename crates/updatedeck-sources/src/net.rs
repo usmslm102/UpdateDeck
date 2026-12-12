@@ -4,18 +4,29 @@
 //! * metadata only (update feeds, store listings, registry versions): never an
 //!   installer or other executable;
 //! * HTTPS only, including every redirect;
+//! * public internet only: an address an app's Info.plist names must not
+//!   reach this computer or its local network, so every connection whose
+//!   name resolves to a loopback, private, link-local or other non-public
+//!   address is refused (after each redirect too). With a proxy set in the
+//!   environment the proxy resolves names, so only address literals and
+//!   `localhost` can be refused up front;
 //! * no cookies, no account, no machine identifiers: a generic User-Agent and
 //!   only what the URL itself says;
 //! * bounded: per-request timeout, response size limit, a few requests in
 //!   flight, and cancellation between requests.
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use updatedeck_core::engine::ScanContext;
 use ureq::Agent;
+use ureq::config::Config;
+use ureq::http::Uri;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 pub const USER_AGENT: &str = concat!("UpdateDeck/", env!("CARGO_PKG_VERSION"));
 
@@ -30,6 +41,8 @@ pub enum NetError {
     Transport(String),
     /// The URL isn't HTTPS, so it isn't trusted as an update feed.
     NotHttps,
+    /// The URL points at this computer or a local network.
+    NotPublic,
 }
 
 impl std::fmt::Display for NetError {
@@ -40,6 +53,10 @@ impl std::fmt::Display for NetError {
             NetError::Status(s) => write!(f, "server answered HTTP {s}"),
             NetError::Transport(e) => write!(f, "{e}"),
             NetError::NotHttps => write!(f, "the feed isn't served over HTTPS, so it isn't trusted"),
+            NetError::NotPublic => write!(
+                f,
+                "the address points at this computer or a local network, which UpdateDeck doesn't contact"
+            ),
         }
     }
 }
@@ -67,23 +84,21 @@ impl Http {
             .root_certs(RootCerts::WebPki)
             .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
             .build();
-        let agent: Agent = Agent::config_builder()
+        let config = Agent::config_builder()
             .tls_config(tls)
             .https_only(true)
             .max_redirects(6)
             .timeout_global(Some(timeout))
             .user_agent(USER_AGENT)
             .http_status_as_error(false)
-            .build()
-            .into();
+            .build();
+        let agent = Agent::with_parts(config, DefaultConnector::default(), PublicOnly::default());
         Self { agent }
     }
 
     /// GET a text document (UTF-8, gzip accepted) of at most `max_bytes`.
     pub fn get_text(&self, url: &str, max_bytes: u64) -> Result<Fetched, NetError> {
-        if !url.trim_start().to_ascii_lowercase().starts_with("https://") {
-            return Err(NetError::NotHttps);
-        }
+        check_url(url)?;
         let mut resp = self
             .agent
             .get(url)
@@ -114,9 +129,7 @@ impl Http {
 impl Http {
     /// Where a URL ends up after redirects, without reading the page.
     pub fn final_url(&self, url: &str) -> Result<String, NetError> {
-        if !url.trim_start().to_ascii_lowercase().starts_with("https://") {
-            return Err(NetError::NotHttps);
-        }
+        check_url(url)?;
         let resp = self.agent.get(url).call().map_err(|e| NetError::Transport(describe(&e)))?;
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
@@ -152,9 +165,7 @@ impl Http {
         last_modified: Option<&str>,
         read: impl FnOnce(&mut dyn std::io::Read) -> Result<T, String>,
     ) -> Result<Conditional<T>, NetError> {
-        if !url.trim_start().to_ascii_lowercase().starts_with("https://") {
-            return Err(NetError::NotHttps);
-        }
+        check_url(url)?;
         let mut req = self.agent.get(url).header("Accept", "application/json");
         if let Some(e) = etag {
             req = req.header("If-None-Match", e);
@@ -179,6 +190,100 @@ impl Http {
             etag,
             last_modified,
         })
+    }
+}
+
+/// HTTPS, and not an address literal or name for this computer or a local
+/// network. Names are checked again when they resolve ([`PublicOnly`]).
+fn check_url(url: &str) -> Result<(), NetError> {
+    let url = url.trim_start();
+    let Some(rest) = url.get(..8).filter(|p| p.eq_ignore_ascii_case("https://")).map(|_| &url[8..]) else {
+        return Err(NetError::NotHttps);
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = if let Some(v6) = host_port.strip_prefix('[') {
+        v6.split(']').next().unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty()
+        || host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || host.parse::<IpAddr>().is_ok_and(|ip| !is_public(ip))
+    {
+        return Err(NetError::NotPublic);
+    }
+    Ok(())
+}
+
+/// Whether an address is on the public internet.
+pub fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_public_v4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_public_v4(v4);
+            }
+            let s = v6.segments();
+            // NAT64 (64:ff9b::/96) carries an IPv4 address.
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return is_public_v4(Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8));
+            }
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00 // unique local
+                || (s[0] & 0xffc0) == 0xfe80 // link-local
+                || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
+                || v6 == Ipv6Addr::from_bits(1))
+        }
+    }
+}
+
+fn is_public_v4(v4: Ipv4Addr) -> bool {
+    let [a, b, ..] = v4.octets();
+    !(v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || v4.is_multicast()
+        || v4.is_documentation()
+        || a == 0
+        || (a == 100 && (64..128).contains(&b)) // shared address space (CGNAT)
+        || (a == 198 && (b == 18 || b == 19)) // benchmarking
+        || a >= 240)
+}
+
+/// Resolves names as usual, then drops non-public addresses, so neither a
+/// URL nor a redirect can reach this computer or the local network through
+/// DNS. Proxy addresses (not HTTPS URLs) are left alone: a proxy on the
+/// local network is the person's own setting.
+#[derive(Debug, Default)]
+struct PublicOnly {
+    inner: DefaultResolver,
+}
+
+impl Resolver for PublicOnly {
+    fn resolve(&self, uri: &Uri, config: &Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let addrs = self.inner.resolve(uri, config, timeout)?;
+        if uri.scheme_str() != Some("https") {
+            return Ok(addrs);
+        }
+        let mut public = self.empty();
+        for a in addrs.iter().filter(|a| is_public(a.ip())) {
+            public.push(*a);
+        }
+        if public.is_empty() {
+            return Err(ureq::Error::Io(std::io::Error::other(
+                "the address points at this computer or a local network, which UpdateDeck doesn't contact",
+            )));
+        }
+        Ok(public)
     }
 }
 
@@ -233,6 +338,35 @@ mod tests {
             http.get_text("http://example.com/appcast.xml", 10).unwrap_err(),
             NetError::NotHttps
         );
+    }
+
+    #[test]
+    fn refuses_local_addresses() {
+        let http = Http::new(Duration::from_secs(2));
+        for url in [
+            "https://localhost/feed.xml",
+            "https://127.0.0.1/feed.xml",
+            "https://10.0.0.8:8443/feed.xml",
+            "https://192.168.1.1/",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://[::1]/",
+            "https://[fd00::1]/",
+            "https://router.local/",
+            "https://user@127.0.0.1/",
+            "https://0x7f000001/",
+        ] {
+            let err = http.get_text(url, 10).unwrap_err();
+            assert!(
+                matches!(&err, NetError::NotPublic)
+                    || matches!(&err, NetError::Transport(m) if m.contains("local network") || m.contains("couldn't find")),
+                "{url}: {err:?}"
+            );
+        }
+        assert!(is_public("140.82.112.3".parse().unwrap()));
+        assert!(!is_public("100.100.1.1".parse().unwrap()));
+        assert!(!is_public("::ffff:10.1.2.3".parse().unwrap()));
+        assert!(!is_public("64:ff9b::a00:1".parse().unwrap()));
+        assert!(is_public("2606:4700::1111".parse().unwrap()));
     }
 
     #[test]

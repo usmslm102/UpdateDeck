@@ -362,7 +362,7 @@ fn discover(roots: &[PathBuf]) -> Vec<Candidate> {
         }
         let feed = if let Some(url) = info.sparkle_feed.clone() {
             FeedKind::Sparkle(url)
-        } else if let Ok(text) = std::fs::read_to_string(path.join("Contents/Resources/app-update.yml")) {
+        } else if let Ok(text) = crate::util::read_small(&path.join("Contents/Resources/app-update.yml"), 1024 * 1024) {
             FeedKind::Electron(parse_app_update_yml(&text))
         } else {
             continue;

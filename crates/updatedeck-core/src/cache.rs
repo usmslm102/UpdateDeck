@@ -51,20 +51,18 @@ pub fn default_path() -> Option<PathBuf> {
     dirs::data_local_dir().map(|d| d.join("UpdateDeck").join("last-scan.json"))
 }
 
+/// A cache larger than this is damaged, not a real inventory.
+const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
+
 pub fn load(path: &Path) -> Option<Snapshot> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = crate::files::read_limited(path, MAX_CACHE_BYTES).ok()?;
     let snap: Snapshot = serde_json::from_slice(&bytes).ok()?;
     (snap.format == FORMAT_VERSION).then_some(snap)
 }
 
-/// Write atomically (temp file + rename) so a crash never leaves half a file.
+/// Write atomically and owner-only ([`crate::files::write_private`]).
 pub fn save(path: &Path, snap: &Snapshot) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(snap).map_err(std::io::Error::other)?)?;
-    std::fs::rename(tmp, path)
+    crate::files::write_private(path, &serde_json::to_vec(snap).map_err(std::io::Error::other)?)
 }
 
 #[cfg(test)]

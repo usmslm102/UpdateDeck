@@ -51,7 +51,7 @@ pub fn default_adapters(settings: &Settings) -> Vec<Arc<dyn SourceAdapter>> {
     }
     #[cfg(windows)]
     {
-        v.push(Arc::new(winget::WinGet::default()));
+        v.push(Arc::new(winget::WinGet { online: online.winget }));
         v.push(Arc::new(windows_apps::WindowsApps));
     }
     #[cfg(target_os = "linux")]

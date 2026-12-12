@@ -137,10 +137,16 @@ fn main() {
                             continue;
                         }
                     };
-                    let Some((pre, v)) = github::split_tag(&tag) else {
+                    let Some((pre, raw)) = github::split_tag(&tag) else {
                         reject(format!("tag {tag} has no version"));
                         continue;
                     };
+                    // The same rule the check uses at run time.
+                    let Some(v) = github::plain_version(raw) else {
+                        reject(format!("tag {tag} isn't a plain version"));
+                        continue;
+                    };
+                    let v = v.as_str();
                     let cask_v = e.marketing_version();
                     let ok = same_magnitude(v, cask_v)
                         && matches!(

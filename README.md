@@ -1,10 +1,10 @@
 # UpdateDeck
 
-UpdateDeck is a fast, local-first control panel for software updates on Windows, macOS and Linux. It shows:
+UpdateDeck is a fast, local-first control panel for software updates on macOS and Linux, with experimental Windows support. It shows:
 
 - what's installed;
 - what's out of date;
-- which updates are security fixes;
+- which updates the source publishes as security updates;
 - the one safe thing to do next for each app.
 
 It covers apps (package managers, the Applications folder, the update feeds apps declare, the App Store, Homebrew's public app catalog, and GitHub releases, for popular apps on a built-in list and apps you link) and, in a separate **Developer** view, developer packages: Homebrew formulae, global npm/pnpm/Bun packages, `cargo install` crates, rustup toolchains, and uv/pipx tools.
@@ -38,7 +38,7 @@ UpdateDeck needs Rust **1.100.1**. `rust-toolchain.toml` pins it, so rustup pick
 
 ```sh
 cargo run --release            # the desktop app (default workspace member)
-cargo test                     # all fixture/unit tests
+cargo test --workspace         # all fixture/unit tests (plain `cargo test` covers only the app crate)
 ```
 
 Platform prerequisites:
@@ -50,7 +50,7 @@ Platform prerequisites:
     libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev
   ```
   You also need a Vulkan driver (Mesa is fine).
-- **Windows:** MSVC build tools and the Windows SDK.
+- **Windows (experimental, not yet built or run on a real machine):** MSVC build tools and the Windows SDK.
 
 Command-line flags. These are for development; the app needs none of them.
 
@@ -108,7 +108,8 @@ crates/
   - If that scan is missing or more than 6 hours old, a new scan starts after the first frame.
 - **Scanning happens off the UI thread.**
   - Each source runs on its own worker, at most 6 at once. Each has its own timeout (60 s by default) and a shared cancel token.
-  - Child processes are killed on cancel or timeout.
+  - Child processes run in a fixed working directory, in their own process group, and are killed with everything they started on cancel or timeout. Their output is capped at 64 MB per stream.
+  - Programs are only found at absolute paths: relative PATH entries are ignored.
   - A missing or slow source is reported as such and never blocks the others.
   - Results stream in as each source finishes. The UI coalesces events per frame and reconciles rows in the background.
 - **No disk crawling.** UpdateDeck reads structured package-manager output, the Applications folders (two levels deep), the Windows uninstall registry keys and the dpkg database.
@@ -129,15 +130,21 @@ Package managers answer from their own local catalogs. The checks below contact 
 | Mac App Store | The current listing for each App Store app, by bundle ID, in this Mac's region | Apple's public lookup (`itunes.apple.com/lookup`) |
 | Homebrew's app catalog | The whole public cask catalog as one file (~2 MB compressed), revalidated with its ETag at most every 3 hours. **Nothing about your apps is sent**: matching happens on your Mac | `formulae.brew.sh/api/cask.json` |
 | GitHub releases (built-in list, apps you link) | Where `github.com/<owner>/<repo>/releases/latest` redirects (the newest release's tag); not the rate-limited API, and no download | github.com |
-| Developer packages | The newest version of each global package or toolchain | npm/pnpm (through your own npm config), the npm registry (Bun), crates.io's index, PyPI, the Rust release servers (`rustup check`) |
+| Developer packages | The newest version of each global package or toolchain. A package's name is only sent to the public npm registry (Bun) or PyPI when it plainly came from there: with another registry or package index configured (`.npmrc`, `bunfig.toml`, `pip.conf`, `uv.toml`, or the matching environment variables), or an unreadable install record, the package is "Couldn't check" and its name isn't sent | npm/pnpm (through your own npm config), the npm registry (Bun), crates.io's index, PyPI, the Rust release servers (`rustup check`) |
+| WinGet (Windows) | `winget list`, which refreshes WinGet's own catalogs. UpdateDeck never accepts WinGet's source agreements for you | WinGet's configured sources |
 
-The rules for these requests:
+The rules for UpdateDeck's own requests (package managers it runs use their own settings):
 - HTTPS only, including redirects.
+- Public internet only. Feed addresses come from apps' own files, so UpdateDeck refuses any address that resolves to this computer or a local network (loopback, private, link-local, CGNAT and similar ranges), after every redirect too. With a proxy set in the environment, the proxy resolves names, so only address literals and `localhost` names can be refused.
 - A generic `UpdateDeck/<version>` User-Agent, with no cookies and no account or machine identifiers.
-- Size limits, 15 s timeouts and at most 6 requests in flight.
-- An installer is never downloaded.
+- Size limits; 15 s timeouts (45 s for the catalog download); at most 6 requests in flight per source.
+- Only metadata documents are requested. UpdateDeck doesn't follow download links in feeds, so it never fetches an installer.
 
-With a check turned off, the apps it covers stay in "Couldn't check", and the reason says the check is off. They are never shown as up to date.
+With a check turned off, its apps show as "Couldn't check" with the reason, unless another source that is still on can answer for them. Turning a check off never makes an app show as up to date.
+
+**What stays on this computer.** The scan cache, settings and catalog index are in UpdateDeck's data folder, readable by your user account only (on macOS and Linux), and written atomically. Install addresses shown in rows have passwords, tokens and query strings removed. If `settings.json` exists but can't be read, every online check stays off until you change Settings, and the app says so.
+
+**Links and commands from untrusted data.** Links come from apps, feeds and catalogs, so only plain `https://` links open (plus the fixed App Store, Microsoft Store and OS update pages); anything else is shown but not opened. Suggested commands are only offered when every name, id and version in them is a plain word (letters, digits and `. _ + @ / : -`); otherwise the step has no command to copy.
 
 ### What the results mean
 
@@ -153,7 +160,7 @@ Every app is in exactly one of four groups:
 The groups follow a few rules:
 
 - **Unknown, stale and failed checks never count as up to date.**
-- **Security labels need evidence.** In v0.1 only APT provides it: an update is a security update when its candidate version is published in the release's `-security` pocket (for example `noble-security`). The row links to the Ubuntu CVE tracker and the security notices. Homebrew and WinGet don't publish security metadata, so their updates appear under Other updates even if they happen to fix vulnerabilities.
+- **Security labels need evidence.** In v0.1 only APT on Ubuntu provides it: an update is labelled a security update when its candidate version is published in this release's security pocket (`noble-security`, or Ubuntu Pro's `noble-infra-security` / `noble-apps-security`). The label says where Ubuntu publishes the version; the linked Ubuntu CVE tracker and security notices say what it fixes. Other Debian-based systems get no security labels. Homebrew and WinGet don't publish security metadata, so their updates appear under Other updates even if they happen to fix vulnerabilities.
 - **Evidence levels** are shown in the details panel:
   - *Detected*: found on disk or in the registry.
   - *Matched*: tied to an update source by a confirmed identity.
@@ -232,7 +239,9 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
 - Microsoft Store (msstore and MSIX) entries point to the Store's updates page instead.
 - `ARP\…` ids (apps WinGet saw but can't upgrade) are inventory only.
 - A version of `Unknown` is never compared.
-- If the catalog fails, every row shows as "Couldn't check". None of them are marked up to date.
+- If the catalog fails or `winget list` exits with an error, no row is marked up to date. An update WinGet reports without a version shows as an update to a "newer" version.
+- Turned off in Settings (WinGet), installed apps still come from Windows' own records.
+- UpdateDeck doesn't pass `--accept-source-agreements`. Until you've accepted WinGet's terms once in a terminal, the source says so.
 
 **App update feeds (macOS).**
 - Finds apps whose bundle declares a feed. App Store apps and Apple apps are skipped.
@@ -257,7 +266,7 @@ Ubuntu is the first Linux target. UpdateDeck doesn't claim to support other dist
 - If the catalog can't be downloaded, an index up to 3 days old is used, and the source notes say so. Older than that, the source fails and its apps go back to "Couldn't check".
 
 **GitHub releases (macOS: built-in list and apps you link).** Many small apps are only published as GitHub release downloads, with no feed and no catalog entry. macOS doesn't keep the download address for most browsers, so UpdateDeck can't find the repository by itself. Two things tell it where to look:
-- **The built-in list** of popular apps, in [`crates/updatedeck-sources/data/github-apps.json`](crates/updatedeck-sources/data/github-apps.json) (244 apps, built into the binary).
+- **The built-in list** of popular apps, in [`crates/updatedeck-sources/data/github-apps.json`](crates/updatedeck-sources/data/github-apps.json) (241 apps, built into the binary).
   - An app matches only when both its `.app` name and its bundle ID match an entry.
   - It is used only for apps with no update feed of their own (no Sparkle feed, no Electron `app-update.yml`) and outside the App Store. Like Homebrew's catalog, it ranks below the app's own feed, the App Store and the package manager that installed it.
   - The details panel shows which repository was used, with **Use a different repository…** to override it.
@@ -313,8 +322,8 @@ A successful build is not proof that a scan works, so this section lists exactly
 
 | | macOS | Ubuntu | Windows |
 |---|---|---|---|
-| Build (release) | ✅ | ✅ (in a container) | ❌ not built yet: CI only |
-| Fixture/unit tests | ✅ 89 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ CI only |
+| Build (release) | ✅ | ✅ (in a container) | ❌ never built: CI is set up to build it but hasn't run (the repository isn't published yet) |
+| Fixture/unit tests | ✅ 105 tests | ✅ core + sources (74), before the catalog and GitHub sources were added; not re-run since | ❌ never run |
 | Real scan, headless (`scan_report`) | ✅ | ✅ | ❌ |
 | Real scan in the GUI | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
 | 5,000-row smoke test | ✅ | ✅ (Xvfb, software Vulkan) | ❌ |
@@ -374,7 +383,7 @@ A successful build is not proof that a scan works, so this section lists exactly
 - Earlier, the `updatedeck-core` and `updatedeck-sources` crates type-checked for `x86_64-pc-windows-msvc` from macOS. Since online checks were added, the sources crate depends on `ring`, whose build script needs a Windows C toolchain, so that cross-check no longer runs on macOS. Only CI builds it now.
 - The developer-package sources (npm, pnpm, Bun, cargo, rustup, uv, pipx) have Windows paths in the code, but no Windows machine has run them.
 - App update feeds and the Mac App Store check are macOS-only.
-- GPUI's Windows build needs the Windows SDK, so the GUI has only been built in CI.
+- GPUI's Windows build needs the Windows SDK. The CI workflow builds it on a Windows runner, but that workflow hasn't run yet, so the GUI has never been built for Windows.
 
 These still need a real-machine test:
 
@@ -458,7 +467,9 @@ UPDATEDECK_DATA_DIR=$(mktemp -d) cargo run --release -- --metrics-out scan.json 
 
 ## Known limitations
 
-- Only APT provides security evidence. Homebrew and WinGet updates are never labelled as security updates, even when they are.
+- Only APT on Ubuntu provides security evidence. Homebrew and WinGet updates are never labelled as security updates, even when they are.
+- Windows support is experimental: nothing has been built or run on Windows yet.
+- An installed pre-release that is newer than the newest version a catalog, registry or GitHub release lists shows as "Couldn't check": those sources list stable releases, so they can't say whether a newer pre-release exists.
 - APT phased updates are not modelled. A phased-out candidate may be listed as an update that `apt upgrade` holds back.
 - Apps whose bundle uses a different version scheme from their cask show as "Couldn't check" when no build number settles it.
 - Popular apps that set their update feed in code (ChatGPT, Claude, Ghostty, VS Code, Chrome, Zed, Raycast, Docker and others) are checked through Homebrew's catalog. The catalog can trail a release by a day or so, so "Up to date" means "the newest version the catalog lists".
@@ -469,3 +480,9 @@ UPDATEDECK_DATA_DIR=$(mktemp -d) cargo run --release -- --metrics-out scan.json 
 - Developer packages don't get security labels yet. The planned source is OSV.dev, matched to the exact installed version.
 - An automatic scan runs on launch when the saved scan is more than 6 hours old. Catalogs more than 7 days old count as stale.
 - There is no CLI or MCP server yet. The core is UI-independent so both can be added later.
+
+## Security and license
+
+Please report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
+
+UpdateDeck is licensed under the [Apache License 2.0](LICENSE).

@@ -186,9 +186,9 @@ pub fn formula_observation(f: &Formula) -> Observation {
             o.notes
                 .push("Pinned in Homebrew: `brew upgrade` skips it until you unpin it.".into());
             NextAction::new(ActionKind::PackageManager, "Pinned in Homebrew: unpin, then update")
-                .command(format!("brew unpin {id} && brew upgrade {id}"))
+                .safe_command(&[&id], format!("brew unpin {id} && brew upgrade {id}"))
         } else {
-            NextAction::new(ActionKind::PackageManager, "Update with Homebrew").command(format!("brew upgrade {id}"))
+            NextAction::new(ActionKind::PackageManager, "Update with Homebrew").safe_command(&[&id], format!("brew upgrade {id}"))
         });
     }
     o
@@ -228,9 +228,9 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
                 ActionKind::BuiltInUpdater,
                 format!("Open {display} and use its built-in updater"),
             )
-            .command(upgrade_cmd.clone())
+            .safe_command(&[&id], upgrade_cmd.clone())
         } else {
-            NextAction::new(ActionKind::PackageManager, "Update with Homebrew").command(upgrade_cmd.clone())
+            NextAction::new(ActionKind::PackageManager, "Update with Homebrew").safe_command(&[&id], upgrade_cmd.clone())
         }
     };
     if auto_updates {
@@ -260,7 +260,7 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
             )
         } else {
             NextAction::new(ActionKind::PackageManager, "Reinstall the latest build with Homebrew")
-                .command(format!("brew upgrade --cask --greedy {id}"))
+                .safe_command(&[&id], format!("brew upgrade --cask --greedy {id}"))
         });
         return o;
     }
@@ -274,13 +274,15 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
                     t.display()
                 ),
             };
-            o.action = Some(
-                NextAction::new(
-                    ActionKind::FixScan,
-                    "Not found where Homebrew installed it; if you removed it, clear Homebrew's record",
-                )
-                .command(format!("brew uninstall --cask {id}")),
-            );
+            // No command to copy: `brew uninstall` also runs the cask's
+            // uninstall steps, which is the person's call to make.
+            o.notes.push(format!(
+                "If you moved the app, move it back. If you deleted it on purpose, `brew uninstall --cask {id}` clears Homebrew's record; it also runs the cask's uninstall steps."
+            ));
+            o.action = Some(NextAction::new(
+                ActionKind::FixScan,
+                "Not found where Homebrew installed it: move it back, or see the notes",
+            ));
             return o;
         };
         if let Some(real) = info.version() {
@@ -325,7 +327,7 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
                         },
                         format!("Check for updates inside {display}"),
                     )
-                    .command(upgrade_cmd),
+                    .safe_command(&[&id], upgrade_cmd),
                 );
                 return o;
             }
@@ -369,7 +371,7 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
                     ActionKind::BuiltInUpdater,
                     format!("Use {display}'s own update command, or reinstall with Homebrew"),
                 )
-                .command(upgrade_cmd.clone()),
+                .safe_command(&[&id], upgrade_cmd.clone()),
             )
         }
         _ => {}
@@ -473,7 +475,11 @@ impl SourceAdapter for Homebrew {
                 refresh_hint: "brew update".into(),
             },
             Some(t) => Freshness::Fresh { refreshed_at: Some(t) },
-            None => Freshness::Fresh { refreshed_at: None },
+            // Unknown age is not proof of a current catalog.
+            None => Freshness::Stale {
+                refreshed_at: 0,
+                refresh_hint: "brew update".into(),
+            },
         };
         let mut notes = vec![format!("Ran `{} info --json=v2 --installed`.", brew.display())];
         if let Freshness::Fresh { refreshed_at: Some(t) } = &freshness {

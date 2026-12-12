@@ -1,7 +1,7 @@
 //! Details panel for the selected app: what to do, why, and how we know.
 
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _,
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
     clipboard::Clipboard,
     h_flex, v_flex,
@@ -38,15 +38,22 @@ fn kv(label: &'static str, value: impl Into<SharedString>, cx: &App) -> Div {
         .child(div().flex_1().min_w_0().text_sm().child(value.into()))
 }
 
+/// A button that opens the link, or a disabled one (with the address in
+/// its tooltip) when the link isn't a plain HTTPS address. See
+/// [`Link::is_safe_to_open`].
 fn link_button(id: impl Into<ElementId>, link: &Link) -> Button {
     let url = link.url.clone();
-    Button::new(id)
-        .small()
-        .outline()
-        .icon(IconName::ExternalLink)
-        .label(link.label.clone())
-        .tooltip(link.url.clone())
-        .on_click(move |_, _, cx| cx.open_url(&url))
+    let b = Button::new(id).small().outline().label(link.label.clone());
+    if link.is_safe_to_open() {
+        b.icon(IconName::ExternalLink)
+            .tooltip(link.url.clone())
+            .on_click(move |_, _, cx| cx.open_url(&url))
+    } else {
+        b.disabled(true).tooltip(format!(
+            "Not opened: not an HTTPS address ({})",
+            link.url.chars().take(200).collect::<String>()
+        ))
+    }
 }
 
 /// `extra` is shown right after "What to do" (e.g. the GitHub link section).
@@ -55,7 +62,9 @@ pub fn render_details(row: &AppRow, now: UnixTime, extra: Option<AnyElement>, cx
     let muted = theme.muted_foreground;
 
     let explanation: String = match &row.status {
-        RowStatus::SecurityUpdate => "A newer version that fixes security problems is available. Update this first.".into(),
+        RowStatus::SecurityUpdate => {
+            "A newer version is available, published as a security update (see why below). Update this first.".into()
+        }
         RowStatus::UpdateAvailable => match row.source {
             Some(SourceId::VendorFeeds) => "The app's own update feed offers a newer version.".into(),
             Some(SourceId::MacAppStore) => "The App Store has a newer version.".into(),

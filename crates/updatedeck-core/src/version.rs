@@ -22,6 +22,15 @@ pub fn compare(scheme: VersionScheme, a: &str, b: &str) -> Option<Ordering> {
     }
 }
 
+/// Whether a version names a pre-release (`2.0b3`, `1.5.0-rc.1`,
+/// `0.150.0-pre`, `3.1-canary`). A source that lists stable releases can't
+/// say whether a newer pre-release exists, so it can't call one current.
+pub fn looks_prerelease(v: &str) -> bool {
+    tokenize(strip_v(v.trim()))
+        .iter()
+        .any(|t| matches!(t, Token::Word(w) if prerelease_rank(w).is_some()))
+}
+
 /// True only when `installed` is provably older than `available`.
 pub fn is_newer(scheme: VersionScheme, installed: &str, available: &str) -> Option<bool> {
     compare(scheme, installed, available).map(|o| o == Ordering::Less)
@@ -70,7 +79,7 @@ fn cmp_num(a: &str, b: &str) -> Ordering {
 /// Rank of a pre-release word; lower sorts earlier. `None` for other words.
 fn prerelease_rank(word: &str) -> Option<u8> {
     match word.to_ascii_lowercase().as_str() {
-        "dev" | "snapshot" | "nightly" => Some(0),
+        "dev" | "snapshot" | "nightly" | "canary" | "insiders" | "experimental" | "unstable" | "next" => Some(0),
         "a" | "alpha" => Some(1),
         "b" | "beta" => Some(2),
         "pre" | "preview" => Some(3),
@@ -323,6 +332,17 @@ mod tests {
 
     fn c(s: VersionScheme, a: &str, b: &str) -> Option<Ordering> {
         compare(s, a, b)
+    }
+
+    #[test]
+    fn prerelease_detection() {
+        for v in ["2.0b3", "1.5.0-rc.1", "0.150.0-pre", "3.1-canary", "v1.0.0-beta"] {
+            assert!(looks_prerelease(v), "{v}");
+        }
+        for v in ["1.2.3", "2024.10", "1.2.3+456", "v4"] {
+            assert!(!looks_prerelease(v), "{v}");
+        }
+        assert_eq!(c(Generic, "3.1-canary", "3.1"), Some(Less), "canary is a pre-release");
     }
 
     #[test]

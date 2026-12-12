@@ -25,15 +25,16 @@ fn main() {
     }
     let show_rows = std::env::args().any(|a| a == "--rows");
     let mut settings = updatedeck_core::settings::default_path()
-        .map(|p| updatedeck_core::settings::load(&p))
+        .map(|p| {
+            let (s, problem) = updatedeck_core::settings::load(&p);
+            if let Some(problem) = problem {
+                eprintln!("{problem} Online checks are off.");
+            }
+            s
+        })
         .unwrap_or_default();
     if std::env::args().any(|a| a == "--offline") {
-        settings.online = updatedeck_core::settings::OnlineChecks {
-            app_feeds: false,
-            app_store: false,
-            app_catalog: false,
-            dev_registries: false,
-        };
+        settings.online = updatedeck_core::settings::OnlineChecks::none();
     }
     let adapters = updatedeck_sources::default_adapters(&settings);
     let mut pending = updatedeck_sources::checking_sources(&adapters);

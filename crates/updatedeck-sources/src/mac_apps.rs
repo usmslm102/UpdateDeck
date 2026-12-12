@@ -65,7 +65,8 @@ pub fn parse_info_plist(bytes: &[u8]) -> Option<BundleInfo> {
 /// Read an app bundle from disk.
 pub fn read_bundle(app: &Path) -> Option<BundleInfo> {
     let contents = app.join("Contents");
-    let bytes = std::fs::read(contents.join("Info.plist")).ok()?;
+    // Size-limited: a bundle is untrusted input.
+    let bytes = crate::util::read_small_bytes(&contents.join("Info.plist"), 8 * 1024 * 1024).ok()?;
     let mut info = parse_info_plist(&bytes)?;
     info.mas_receipt = contents.join("_MASReceipt").join("receipt").is_file();
     let fw = contents.join("Frameworks");

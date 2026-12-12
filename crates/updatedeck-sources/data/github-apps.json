@@ -757,18 +757,6 @@
       "source": "homebrew:hiddenbar"
     },
     {
-      "name": "Home Assistant",
-      "repo": "home-assistant/iOS",
-      "app": "Home Assistant.app",
-      "bundle_ids": [
-        "group.io.robbie",
-        "group.io.robbie.homeassistant",
-        "io.robbie",
-        "io.robbie.homeassistant"
-      ],
-      "source": "homebrew:home-assistant"
-    },
-    {
       "name": "Homebrew",
       "repo": "Homebrew/BrewUI",
       "app": "Homebrew.app",
@@ -1928,15 +1916,6 @@
       "source": "homebrew:solidcraft"
     },
     {
-      "name": "SourceGit",
-      "repo": "ybeapps/homebrew-sourcegit",
-      "app": "SourceGit.app",
-      "bundle_ids": [
-        "com.sourcegit.app"
-      ],
-      "source": "homebrew:sourcegit"
-    },
-    {
       "name": "Squirrel",
       "repo": "rime/squirrel",
       "app": "Squirrel.app",
@@ -2315,15 +2294,6 @@
         "weasis.app"
       ],
       "source": "homebrew:weasis"
-    },
-    {
-      "name": "WezTerm",
-      "repo": "wezterm/wezterm",
-      "app": "WezTerm.app",
-      "bundle_ids": [
-        "com.github.wez.wezterm"
-      ],
-      "source": "homebrew:wezterm"
     },
     {
       "name": "WhatCable",

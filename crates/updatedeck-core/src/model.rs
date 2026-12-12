@@ -247,6 +247,60 @@ impl Link {
             url: url.into(),
         }
     }
+
+    /// Whether the link may be handed to the operating system to open.
+    ///
+    /// Links come from untrusted data (an app's Info.plist, feeds, catalogs,
+    /// a cache file), and the OS hands custom schemes and `file:` URLs to
+    /// whatever program registered them. So only plain `https://` links
+    /// with a host and no credentials open, plus the fixed system pages
+    /// UpdateDeck itself points to.
+    pub fn is_safe_to_open(&self) -> bool {
+        is_safe_url(&self.url)
+    }
+}
+
+/// Whether `s` can stand in a suggested shell command as one plain word:
+/// letters, digits and `. _ + @ / : -`, not starting with `-` (which would
+/// read as an option). Package names, ids and versions from package
+/// managers and catalogs pass; spaces, quotes, `$`, `;`, `|`, `&`, `~`,
+/// globs and line breaks don't, in any shell.
+pub fn is_shell_safe_word(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 256
+        && !s.starts_with('-')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '@' | '/' | ':' | '-'))
+}
+
+/// System pages UpdateDeck links to (store and OS update screens).
+pub const SYSTEM_LINKS: [&str; 4] = [
+    "macappstore://showUpdatesPage",
+    "x-apple.systempreferences:com.apple.Software-Update-Settings.extension",
+    "ms-windows-store://downloadsandupdates",
+    "ms-settings:windowsupdate",
+];
+
+/// See [`Link::is_safe_to_open`].
+pub fn is_safe_url(url: &str) -> bool {
+    if SYSTEM_LINKS.contains(&url) {
+        return true;
+    }
+    if url.len() > 2048 || url.chars().any(|c| c.is_control() || c.is_whitespace() || c == '\\') {
+        return false;
+    }
+    let Some(rest) = url.get(..8).filter(|p| p.eq_ignore_ascii_case("https://")).map(|_| &url[8..]) else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.rsplit_once(':').map_or(authority, |(h, port)| {
+        if port.chars().all(|c| c.is_ascii_digit()) {
+            h
+        } else {
+            authority
+        }
+    });
+    !host.is_empty() && !authority.contains('@') && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
 }
 
 /// Why an update is security-related. Only set from a trusted source that
@@ -323,6 +377,16 @@ impl NextAction {
     pub fn command(mut self, command: impl Into<String>) -> Self {
         self.command = Some(command.into());
         self
+    }
+    /// [`NextAction::command`], but only when every value pasted into it
+    /// (`words`: package names, ids, versions) is a plain word. Otherwise the
+    /// step has no command to copy, rather than one that does something else.
+    pub fn safe_command(self, words: &[&str], command: impl Into<String>) -> Self {
+        if words.iter().all(|w| is_shell_safe_word(w)) {
+            self.command(command)
+        } else {
+            self
+        }
     }
     pub fn url(mut self, link: Link) -> Self {
         self.url = Some(link);
@@ -572,5 +636,60 @@ pub struct AppRow {
 impl AppRow {
     pub fn group(&self) -> Group {
         self.status.group()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_words() {
+        for ok in [
+            "libssl3t64:amd64",
+            "g++",
+            "@scope/cli",
+            "user/tap/tool",
+            "Mozilla.Firefox",
+            "1.80.0",
+            "node@22",
+        ] {
+            assert!(is_shell_safe_word(ok), "{ok}");
+        }
+        for bad in [
+            "", "-rf", "a b", "a;b", "$(x)", "`x`", "a|b", "a&&b", "~", "*", "a\nb", "'a'", "a>b",
+        ] {
+            assert!(!is_shell_safe_word(bad), "{bad:?}");
+        }
+        let a = NextAction::new(ActionKind::PackageManager, "x").safe_command(&["ok", "x;y"], "tool ok x;y");
+        assert_eq!(a.command, None);
+    }
+
+    #[test]
+    fn only_https_and_fixed_system_links_open() {
+        for ok in [
+            "https://example.com",
+            "https://example.com:8443/a?b=c#d",
+            "HTTPS://Example.com/x",
+            "macappstore://showUpdatesPage",
+        ] {
+            assert!(is_safe_url(ok), "{ok}");
+        }
+        for bad in [
+            "http://example.com",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "x-apple.systempreferences:com.apple.preference.security",
+            "macappstore://showUpdatesPage?x",
+            "someapp://do-something",
+            "https://",
+            "https://user:pass@example.com/",
+            "https://example.com/a b",
+            "https://exa_mple.com/",
+            "https://example.com\\@evil.com",
+            "https:/example.com",
+        ] {
+            assert!(!is_safe_url(bad), "{bad}");
+        }
     }
 }
