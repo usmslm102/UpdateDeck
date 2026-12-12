@@ -96,7 +96,12 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> Vec<AppRow> {
     for idxs in by_name.values().filter(|v| v.len() > 1) {
         let labels: Vec<String> = idxs.iter().map(|&i| row_label(&rows[i])).collect();
         for (pos, &i) in idxs.iter().enumerate() {
-            rows[i].similar_names = labels.iter().enumerate().filter(|(p, _)| *p != pos).map(|(_, l)| l.clone()).collect();
+            rows[i].similar_names = labels
+                .iter()
+                .enumerate()
+                .filter(|(p, _)| *p != pos)
+                .map(|(_, l)| l.clone())
+                .collect();
         }
     }
 
@@ -151,13 +156,19 @@ fn build_row(
         .expect("group has members");
     let (o, report) = obs[deciding];
 
-    let seen_by: Vec<(SourceId, String)> = members.iter().map(|&i| (obs[i].0.source, obs[i].0.native_id.clone())).collect();
+    let seen_by: Vec<(SourceId, String)> = members
+        .iter()
+        .map(|&i| (obs[i].0.source, obs[i].0.native_id.clone()))
+        .collect();
     let pick = |f: &dyn Fn(&Observation) -> Option<String>| -> Option<String> {
         f(o).or_else(|| members.iter().find_map(|&i| f(obs[i].0)))
     };
     let publisher = pick(&|x| x.publisher.clone());
     let location = pick(&|x| x.location.clone());
-    let provenance = o.provenance.clone().or_else(|| members.iter().find_map(|&i| obs[i].0.provenance.clone()));
+    let provenance = o
+        .provenance
+        .clone()
+        .or_else(|| members.iter().find_map(|&i| obs[i].0.provenance.clone()));
 
     let mut links = Vec::new();
     let mut notes = Vec::new();
@@ -186,19 +197,38 @@ fn build_row(
     let mut security = None;
     let mut available = None;
     let (status, evidence, action) = match &o.check {
-        CheckResult::Outdated { available: a, security: sec } => {
+        CheckResult::Outdated {
+            available: a,
+            security: sec,
+        } => {
             available = Some(a.clone());
             security = sec.clone();
-            let status = if sec.is_some() { RowStatus::SecurityUpdate } else { RowStatus::UpdateAvailable };
-            (status, Evidence::Verified, o.action.clone().unwrap_or_else(|| NextAction::new(ActionKind::Manual, "Update from the vendor")))
+            let status = if sec.is_some() {
+                RowStatus::SecurityUpdate
+            } else {
+                RowStatus::UpdateAvailable
+            };
+            (
+                status,
+                Evidence::Verified,
+                o.action
+                    .clone()
+                    .unwrap_or_else(|| NextAction::new(ActionKind::Manual, "Update from the vendor")),
+            )
         }
         CheckResult::Current { available: a } => {
             available = a.clone();
             match &report.freshness {
-                Freshness::Stale { refreshed_at, refresh_hint } => (
+                Freshness::Stale {
+                    refreshed_at,
+                    refresh_hint,
+                } => (
                     RowStatus::CouldntCheck {
                         reason: if *refreshed_at == 0 {
-                            format!("{}'s catalog has never been refreshed on this computer, so \"no update\" can't be trusted.", o.source.label())
+                            format!(
+                                "{}'s catalog has never been refreshed on this computer, so \"no update\" can't be trusted.",
+                                o.source.label()
+                            )
                         } else {
                             format!(
                                 "{}'s catalog was last refreshed {}, so \"no update\" can't be trusted.",
@@ -208,9 +238,17 @@ fn build_row(
                         },
                     },
                     Evidence::Matched,
-                    NextAction::new(ActionKind::FixScan, format!("Refresh {}'s catalog, then check again", o.source.label())).command(refresh_hint.clone()),
+                    NextAction::new(
+                        ActionKind::FixScan,
+                        format!("Refresh {}'s catalog, then check again", o.source.label()),
+                    )
+                    .command(refresh_hint.clone()),
                 ),
-                _ => (RowStatus::UpToDate, Evidence::Verified, o.action.clone().unwrap_or_else(NextAction::none)),
+                _ => (
+                    RowStatus::UpToDate,
+                    Evidence::Verified,
+                    o.action.clone().unwrap_or_else(NextAction::none),
+                ),
             }
         }
         CheckResult::Unknown { reason } => (
@@ -221,11 +259,19 @@ fn build_row(
         CheckResult::NotChecked => {
             if !input.pending.is_empty() {
                 let names: Vec<&str> = input.pending.iter().map(|s| s.label()).collect();
-                (RowStatus::Checking, Evidence::Detected, NextAction::new(ActionKind::None, format!("Waiting for {}", names.join(", "))))
+                (
+                    RowStatus::Checking,
+                    Evidence::Detected,
+                    NextAction::new(ActionKind::None, format!("Waiting for {}", names.join(", "))),
+                )
             } else {
-                let mut reason = String::from("No supported update source tracks this app, so UpdateDeck can't tell whether it is current.");
+                let mut reason =
+                    String::from("No supported update source tracks this app, so UpdateDeck can't tell whether it is current.");
                 if !failed_checkers.is_empty() {
-                    let f: Vec<String> = failed_checkers.iter().map(|r| format!("{} ({})", r.source.label(), r.status.describe())).collect();
+                    let f: Vec<String> = failed_checkers
+                        .iter()
+                        .map(|r| format!("{} ({})", r.source.label(), r.status.describe()))
+                        .collect();
                     reason.push_str(&format!(" Some sources didn't finish: {}.", f.join(", ")));
                 }
                 let action = o.action.clone().unwrap_or_else(|| manual_action(publisher.as_deref()));
@@ -237,7 +283,10 @@ fn build_row(
     AppRow {
         key: format!("{:?}:{}", o.source, o.native_id),
         name: o.name.clone(),
-        installed_version: o.installed_version.clone().or_else(|| members.iter().find_map(|&i| obs[i].0.installed_version.clone())),
+        installed_version: o
+            .installed_version
+            .clone()
+            .or_else(|| members.iter().find_map(|&i| obs[i].0.installed_version.clone())),
         available_version: available,
         source: checked_by_source.then_some(o.source),
         source_package_id: checked_by_source.then(|| o.native_id.clone()),
@@ -260,7 +309,10 @@ fn build_row(
 
 fn manual_action(publisher: Option<&str>) -> NextAction {
     match publisher {
-        Some(p) if !p.trim().is_empty() => NextAction::new(ActionKind::Manual, format!("Check {p}'s website or the app's own update menu")),
+        Some(p) if !p.trim().is_empty() => NextAction::new(
+            ActionKind::Manual,
+            format!("Check {p}'s website or the app's own update menu"),
+        ),
         _ => NextAction::new(ActionKind::Manual, "Check the app's own update menu or the vendor's website"),
     }
 }
@@ -269,7 +321,10 @@ fn manual_action(publisher: Option<&str>) -> NextAction {
 pub fn normalize_name(name: &str) -> String {
     let n = name.trim();
     let n = n.strip_suffix(".app").unwrap_or(n);
-    n.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
+    n.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
 }
 
 struct UnionFind {
@@ -278,7 +333,9 @@ struct UnionFind {
 
 impl UnionFind {
     fn new(n: usize) -> Self {
-        Self { parent: (0..n).collect() }
+        Self {
+            parent: (0..n).collect(),
+        }
     }
     fn find(&mut self, mut x: usize) -> usize {
         while self.parent[x] != x {
@@ -323,7 +380,9 @@ mod tests {
     }
 
     fn fresh() -> Freshness {
-        Freshness::Fresh { refreshed_at: Some(1_000) }
+        Freshness::Fresh {
+            refreshed_at: Some(1_000),
+        }
     }
 
     fn bundle(path: &str, name: &str, ver: &str) -> Observation {
@@ -342,17 +401,33 @@ mod tests {
     }
 
     fn run(reports: &[SourceReport], pending: &[SourceId]) -> Vec<AppRow> {
-        reconcile(&ReconcileInput { reports, pending, now: 2_000 })
+        reconcile(&ReconcileInput {
+            reports,
+            pending,
+            now: 2_000,
+        })
     }
 
     #[test]
     fn confirmed_match_is_deduplicated() {
         let rows = run(
             &[
-                report(SourceId::MacAppBundles, vec![bundle("/Applications/Hex.app", "Hex", "3.7.0")], Freshness::NotApplicable),
+                report(
+                    SourceId::MacAppBundles,
+                    vec![bundle("/Applications/Hex.app", "Hex", "3.7.0")],
+                    Freshness::NotApplicable,
+                ),
                 report(
                     SourceId::Homebrew,
-                    vec![cask("hex", "/Applications/Hex.app", "Hex", CheckResult::Outdated { available: "3.8.1".into(), security: None })],
+                    vec![cask(
+                        "hex",
+                        "/Applications/Hex.app",
+                        "Hex",
+                        CheckResult::Outdated {
+                            available: "3.8.1".into(),
+                            security: None,
+                        },
+                    )],
                     fresh(),
                 ),
             ],
@@ -369,14 +444,20 @@ mod tests {
     fn similar_names_are_not_merged() {
         let rows = run(
             &[
-                report(SourceId::MacAppBundles, vec![bundle("/Applications/Visual Studio Code.app", "Visual Studio Code", "1.90")], Freshness::NotApplicable),
+                report(
+                    SourceId::MacAppBundles,
+                    vec![bundle("/Applications/Visual Studio Code.app", "Visual Studio Code", "1.90")],
+                    Freshness::NotApplicable,
+                ),
                 report(
                     SourceId::Homebrew,
                     vec![cask(
                         "visual-studio-code",
                         "/Users/me/Applications/Visual Studio Code.app",
                         "Visual Studio Code",
-                        CheckResult::Current { available: Some("1.90".into()) },
+                        CheckResult::Current {
+                            available: Some("1.90".into()),
+                        },
                     )],
                     fresh(),
                 ),
@@ -400,7 +481,10 @@ mod tests {
         w.identity.push(IdentityKey::ArpNameVersion("Tool".into(), "1.0".into()));
         w.check = CheckResult::Current { available: None };
         let rows = run(
-            &[report(SourceId::WindowsInstalledApps, vec![a, b], Freshness::NotApplicable), report(SourceId::WinGet, vec![w], fresh())],
+            &[
+                report(SourceId::WindowsInstalledApps, vec![a, b], Freshness::NotApplicable),
+                report(SourceId::WinGet, vec![w], fresh()),
+            ],
             &[],
         );
         assert_eq!(rows.len(), 3);
@@ -408,9 +492,23 @@ mod tests {
 
     #[test]
     fn stale_catalog_never_counts_as_up_to_date() {
-        let o = cask("x", "/Applications/X.app", "X", CheckResult::Current { available: Some("1.0".into()) });
+        let o = cask(
+            "x",
+            "/Applications/X.app",
+            "X",
+            CheckResult::Current {
+                available: Some("1.0".into()),
+            },
+        );
         let rows = run(
-            &[report(SourceId::Homebrew, vec![o], Freshness::Stale { refreshed_at: 0, refresh_hint: "brew update".into() })],
+            &[report(
+                SourceId::Homebrew,
+                vec![o],
+                Freshness::Stale {
+                    refreshed_at: 0,
+                    refresh_hint: "brew update".into(),
+                },
+            )],
             &[],
         );
         assert!(matches!(rows[0].status, RowStatus::CouldntCheck { .. }));
@@ -420,7 +518,14 @@ mod tests {
 
     #[test]
     fn unknown_check_is_couldnt_check() {
-        let o = cask("x", "/Applications/X.app", "X", CheckResult::Unknown { reason: "unversioned".into() });
+        let o = cask(
+            "x",
+            "/Applications/X.app",
+            "X",
+            CheckResult::Unknown {
+                reason: "unversioned".into(),
+            },
+        );
         let rows = run(&[report(SourceId::Homebrew, vec![o], fresh())], &[]);
         assert_eq!(rows[0].group(), Group::CouldntCheck);
     }
@@ -428,7 +533,11 @@ mod tests {
     #[test]
     fn pending_sources_mark_inventory_as_checking() {
         let rows = run(
-            &[report(SourceId::MacAppBundles, vec![bundle("/Applications/A.app", "A", "1")], Freshness::NotApplicable)],
+            &[report(
+                SourceId::MacAppBundles,
+                vec![bundle("/Applications/A.app", "A", "1")],
+                Freshness::NotApplicable,
+            )],
             &[SourceId::Homebrew],
         );
         assert_eq!(rows[0].status, RowStatus::Checking);
@@ -440,10 +549,16 @@ mod tests {
         let mut o = Observation::new(SourceId::Apt, "openssl:amd64", "openssl");
         o.check = CheckResult::Outdated {
             available: "3.0.13-0ubuntu3.5".into(),
-            security: Some(SecurityEvidence { reason: "noble-security".into(), advisories: vec![] }),
+            security: Some(SecurityEvidence {
+                reason: "noble-security".into(),
+                advisories: vec![],
+            }),
         };
         let mut p = Observation::new(SourceId::Apt, "vim:amd64", "vim");
-        p.check = CheckResult::Outdated { available: "2".into(), security: None };
+        p.check = CheckResult::Outdated {
+            available: "2".into(),
+            security: None,
+        };
         let rows = run(&[report(SourceId::Apt, vec![o, p], fresh())], &[]);
         assert_eq!(rows[0].status, RowStatus::SecurityUpdate);
         assert_eq!(rows[1].status, RowStatus::UpdateAvailable);
@@ -454,7 +569,14 @@ mod tests {
     fn failed_source_is_explained_on_unmatched_apps() {
         let failed = SourceReport::failed(SourceId::Homebrew, SourceStatus::TimedOut { after_secs: 60 }, 0, 60_000);
         let rows = run(
-            &[report(SourceId::MacAppBundles, vec![bundle("/Applications/A.app", "A", "1")], Freshness::NotApplicable), failed],
+            &[
+                report(
+                    SourceId::MacAppBundles,
+                    vec![bundle("/Applications/A.app", "A", "1")],
+                    Freshness::NotApplicable,
+                ),
+                failed,
+            ],
             &[],
         );
         match &rows[0].status {

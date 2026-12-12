@@ -32,7 +32,11 @@ pub enum ProcessError {
     TimedOut,
     Io(String),
     /// Non-zero exit; carries trimmed stderr (or stdout when stderr is empty).
-    Exit { code: Option<i32>, message: String, stdout: String },
+    Exit {
+        code: Option<i32>,
+        message: String,
+        stdout: String,
+    },
 }
 
 impl std::fmt::Display for ProcessError {
@@ -67,7 +71,12 @@ pub struct Cmd {
 
 impl Cmd {
     pub fn new(program: impl Into<String>) -> Self {
-        Self { program: program.into(), args: Vec::new(), env: Vec::new(), allow_nonzero: false }
+        Self {
+            program: program.into(),
+            args: Vec::new(),
+            env: Vec::new(),
+            allow_nonzero: false,
+        }
     }
     pub fn arg(mut self, a: impl Into<String>) -> Self {
         self.args.push(a.into());
@@ -101,7 +110,11 @@ impl Cmd {
 
     pub fn run(&self, cancel: &CancelToken, deadline: Instant) -> Result<ProcessOutput, ProcessError> {
         let mut command = Command::new(&self.program);
-        command.args(&self.args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command
+            .args(&self.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         for (k, v) in &self.env {
             command.env(k, v);
         }
@@ -152,8 +165,20 @@ impl Cmd {
         let stderr = String::from_utf8_lossy(&err_thread.join().unwrap_or_default()).into_owned();
         let code = status.code();
         if !status.success() && !self.allow_nonzero {
-            let message = if stderr.trim().is_empty() { stdout.trim() } else { stderr.trim() };
-            let message: String = message.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" ");
+            let message = if stderr.trim().is_empty() {
+                stdout.trim()
+            } else {
+                stderr.trim()
+            };
+            let message: String = message
+                .lines()
+                .rev()
+                .take(3)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+                .join(" ");
             return Err(ProcessError::Exit { code, message, stdout });
         }
         Ok(ProcessOutput { stdout, stderr, code })
@@ -173,7 +198,9 @@ mod tests {
     #[test]
     fn deadline_kills_child() {
         let start = Instant::now();
-        let r = Cmd::new("sleep").arg("5").run(&CancelToken::new(), Instant::now() + Duration::from_millis(200));
+        let r = Cmd::new("sleep")
+            .arg("5")
+            .run(&CancelToken::new(), Instant::now() + Duration::from_millis(200));
         assert!(matches!(r, Err(ProcessError::TimedOut)));
         assert!(start.elapsed() < Duration::from_secs(2));
     }
@@ -186,13 +213,18 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
             t2.cancel();
         });
-        let r = Cmd::new("sleep").arg("5").run(&token, Instant::now() + Duration::from_secs(10));
+        let r = Cmd::new("sleep")
+            .arg("5")
+            .run(&token, Instant::now() + Duration::from_secs(10));
         assert!(matches!(r, Err(ProcessError::Cancelled)));
     }
 
     #[test]
     fn captures_stdout() {
-        let r = Cmd::new("echo").arg("hello").run(&CancelToken::new(), Instant::now() + Duration::from_secs(5)).unwrap();
+        let r = Cmd::new("echo")
+            .arg("hello")
+            .run(&CancelToken::new(), Instant::now() + Duration::from_secs(5))
+            .unwrap();
         assert_eq!(r.stdout.trim(), "hello");
     }
 }

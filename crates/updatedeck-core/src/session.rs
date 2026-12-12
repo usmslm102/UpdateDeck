@@ -40,7 +40,12 @@ impl ScanSession {
     pub fn apply(&mut self, ev: ScanEvent) -> bool {
         match ev {
             ScanEvent::Started { source } => {
-                self.sources.insert(source, SourceState::Running { step: "Starting…".into() });
+                self.sources.insert(
+                    source,
+                    SourceState::Running {
+                        step: "Starting…".into(),
+                    },
+                );
                 false
             }
             ScanEvent::Progress { source, message } => {
@@ -71,7 +76,11 @@ impl ScanSession {
     }
 
     pub fn rows(&self) -> Vec<AppRow> {
-        reconcile(&ReconcileInput { reports: &self.reports, pending: &self.pending_checkers, now: now_unix() })
+        reconcile(&ReconcileInput {
+            reports: &self.reports,
+            pending: &self.pending_checkers,
+            now: now_unix(),
+        })
     }
 
     pub fn snapshot(&self, rows: Vec<AppRow>) -> Snapshot {
@@ -83,7 +92,10 @@ impl ScanSession {
 pub fn summary(r: &SourceReport) -> SourceSummary {
     let mut notes = r.notes.clone();
     match &r.freshness {
-        Freshness::Stale { refreshed_at, refresh_hint } => notes.push(format!(
+        Freshness::Stale {
+            refreshed_at,
+            refresh_hint,
+        } => notes.push(format!(
             "Catalog last refreshed {} (older than 7 days). Refresh it with `{refresh_hint}`.",
             crate::timefmt::relative(*refreshed_at, now_unix())
         )),

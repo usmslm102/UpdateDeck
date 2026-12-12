@@ -61,19 +61,30 @@ pub fn arp_observation(hive: Hive, e: &ArpEntry) -> Option<Observation> {
     if e.system_component || e.parent_key_name.as_deref().is_some_and(|p| !p.is_empty()) {
         return None;
     }
-    if e.release_type.as_deref().is_some_and(|r| matches!(r.to_lowercase().as_str(), "update" | "hotfix" | "security update" | "service pack")) {
+    if e.release_type.as_deref().is_some_and(|r| {
+        matches!(
+            r.to_lowercase().as_str(),
+            "update" | "hotfix" | "security update" | "service pack"
+        )
+    }) {
         return None;
     }
-    let mut o = Observation::new(SourceId::WindowsInstalledApps, format!("{}\\{}", hive.label(), e.key_name), name.to_string());
+    let mut o = Observation::new(
+        SourceId::WindowsInstalledApps,
+        format!("{}\\{}", hive.label(), e.key_name),
+        name.to_string(),
+    );
     o.kind = "App".into();
     o.version_scheme = VersionScheme::Generic;
     o.installed_version = e.display_version.clone().filter(|v| !v.trim().is_empty());
     o.publisher = e.publisher.clone().filter(|p| !p.trim().is_empty());
     for scope in hive.winget_scopes() {
-        o.identity.push(IdentityKey::ArpKey(format!("{scope}/{}", e.key_name.to_lowercase())));
+        o.identity
+            .push(IdentityKey::ArpKey(format!("{scope}/{}", e.key_name.to_lowercase())));
     }
     if let Some(v) = &o.installed_version {
-        o.identity.push(IdentityKey::ArpNameVersion(name.to_lowercase(), v.to_lowercase()));
+        o.identity
+            .push(IdentityKey::ArpNameVersion(name.to_lowercase(), v.to_lowercase()));
     }
     if let Some(loc) = e.install_location.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
         o.location = Some(loc.to_string());
@@ -106,8 +117,16 @@ impl SourceAdapter for WindowsApps {
         const PATH: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
         ctx.progress("Reading Windows Installed apps…");
         let views = [
-            (Hive::Machine64, RegKey::predef(HKEY_LOCAL_MACHINE), KEY_READ | KEY_WOW64_64KEY),
-            (Hive::Machine32, RegKey::predef(HKEY_LOCAL_MACHINE), KEY_READ | KEY_WOW64_32KEY),
+            (
+                Hive::Machine64,
+                RegKey::predef(HKEY_LOCAL_MACHINE),
+                KEY_READ | KEY_WOW64_64KEY,
+            ),
+            (
+                Hive::Machine32,
+                RegKey::predef(HKEY_LOCAL_MACHINE),
+                KEY_READ | KEY_WOW64_32KEY,
+            ),
             (Hive::User, RegKey::predef(HKEY_CURRENT_USER), KEY_READ),
         ];
         let mut observations = Vec::new();
@@ -119,7 +138,9 @@ impl SourceAdapter for WindowsApps {
                 continue;
             };
             for name in key.enum_keys().flatten() {
-                let Ok(sub) = key.open_subkey_with_flags(&name, flags) else { continue };
+                let Ok(sub) = key.open_subkey_with_flags(&name, flags) else {
+                    continue;
+                };
                 let s = |v: &str| sub.get_value::<String, _>(v).ok();
                 let entry = ArpEntry {
                     key_name: name.clone(),
@@ -139,11 +160,18 @@ impl SourceAdapter for WindowsApps {
             }
         }
         notes.push("Read the Uninstall registry keys (64-bit, 32-bit and per-user).".into());
-        Ok(SourceOutput { observations, freshness: Some(Freshness::NotApplicable), tool_version: None, notes })
+        Ok(SourceOutput {
+            observations,
+            freshness: Some(Freshness::NotApplicable),
+            tool_version: None,
+            notes,
+        })
     }
     #[cfg(not(windows))]
     fn scan(&self, _ctx: &ScanContext) -> Result<SourceOutput, AdapterError> {
-        Err(AdapterError::Unavailable("Windows Installed apps exist only on Windows".into()))
+        Err(AdapterError::Unavailable(
+            "Windows Installed apps exist only on Windows".into(),
+        ))
     }
 }
 
@@ -153,7 +181,12 @@ mod tests {
     use updatedeck_core::reconcile::{ReconcileInput, reconcile};
 
     fn entry(key: &str, name: &str, ver: &str) -> ArpEntry {
-        ArpEntry { key_name: key.into(), display_name: Some(name.into()), display_version: Some(ver.into()), ..Default::default() }
+        ArpEntry {
+            key_name: key.into(),
+            display_name: Some(name.into()),
+            display_version: Some(ver.into()),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -167,7 +200,16 @@ mod tests {
         let mut child = entry("c", "Plugin", "1");
         child.parent_key_name = Some("Parent".into());
         assert!(arp_observation(Hive::Machine64, &child).is_none());
-        assert!(arp_observation(Hive::Machine64, &ArpEntry { key_name: "x".into(), ..Default::default() }).is_none());
+        assert!(
+            arp_observation(
+                Hive::Machine64,
+                &ArpEntry {
+                    key_name: "x".into(),
+                    ..Default::default()
+                }
+            )
+            .is_none()
+        );
     }
 
     fn report(source: SourceId, observations: Vec<Observation>) -> SourceReport {
@@ -188,7 +230,11 @@ mod tests {
     #[test]
     fn matches_winget_rows_by_identity() {
         let arp = vec![
-            arp_observation(Hive::Machine64, &entry("{8A69D345-D564-463C-AFF1-A69D9E530F96}", "Old Driver Utility", "1.0.3")).unwrap(),
+            arp_observation(
+                Hive::Machine64,
+                &entry("{8A69D345-D564-463C-AFF1-A69D9E530F96}", "Old Driver Utility", "1.0.3"),
+            )
+            .unwrap(),
             arp_observation(Hive::Machine64, &entry("Git_is1", "Git", "2.44.0")).unwrap(),
             arp_observation(Hive::User, &entry("Notes", "Notes", "3.0")).unwrap(),
         ];

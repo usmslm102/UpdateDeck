@@ -34,7 +34,10 @@ pub struct BundleInfo {
 impl BundleInfo {
     /// The version a person sees in the app's About window.
     pub fn version(&self) -> Option<&str> {
-        self.short_version.as_deref().or(self.build_version.as_deref()).filter(|v| !v.trim().is_empty())
+        self.short_version
+            .as_deref()
+            .or(self.build_version.as_deref())
+            .filter(|v| !v.trim().is_empty())
     }
 }
 
@@ -42,7 +45,12 @@ impl BundleInfo {
 pub fn parse_info_plist(bytes: &[u8]) -> Option<BundleInfo> {
     let value = plist::Value::from_reader(std::io::Cursor::new(bytes)).ok()?;
     let dict = value.as_dictionary()?;
-    let s = |k: &str| dict.get(k).and_then(|v| v.as_string()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let s = |k: &str| {
+        dict.get(k)
+            .and_then(|v| v.as_string())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
     Some(BundleInfo {
         bundle_id: s("CFBundleIdentifier"),
         short_version: s("CFBundleShortVersionString"),
@@ -69,7 +77,10 @@ pub fn read_bundle(app: &Path) -> Option<BundleInfo> {
 /// Turn one bundle into an inventory observation.
 pub fn bundle_observation(path: &Path, info: &BundleInfo) -> Observation {
     let path_str = path.to_string_lossy().to_string();
-    let file_name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| path_str.clone());
+    let file_name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| path_str.clone());
     let mut o = Observation::new(SourceId::MacAppBundles, path_str.clone(), file_name.clone());
     o.kind = "App".into();
     o.installed_version = info.version().map(str::to_string);
@@ -87,7 +98,8 @@ pub fn bundle_observation(path: &Path, info: &BundleInfo) -> Observation {
     let apple = info.bundle_id.as_deref().is_some_and(|id| id.starts_with("com.apple."));
     if info.mas_receipt {
         o.provenance = Some(Provenance::MacAppStoreReceipt);
-        o.notes.push("Installed from the Mac App Store (App Store receipt found in the app).".into());
+        o.notes
+            .push("Installed from the Mac App Store (App Store receipt found in the app).".into());
         o.action = Some(
             NextAction::new(ActionKind::OfficialUpdater, "Update it from the App Store")
                 .url(Link::new("Open App Store updates", "macappstore://showUpdatesPage")),
@@ -95,8 +107,10 @@ pub fn bundle_observation(path: &Path, info: &BundleInfo) -> Observation {
     } else if apple {
         o.notes.push("Apple app: updated together with macOS.".into());
         o.action = Some(
-            NextAction::new(ActionKind::OfficialUpdater, "Updated with macOS: open Software Update")
-                .url(Link::new("Open Software Update", "x-apple.systempreferences:com.apple.Software-Update-Settings.extension")),
+            NextAction::new(ActionKind::OfficialUpdater, "Updated with macOS: open Software Update").url(Link::new(
+                "Open Software Update",
+                "x-apple.systempreferences:com.apple.Software-Update-Settings.extension",
+            )),
         );
     } else if info.sparkle_feed.is_some() || info.has_sparkle || info.has_squirrel || info.keystone_id.is_some() {
         let how = if info.keystone_id.is_some() {
@@ -111,7 +125,10 @@ pub fn bundle_observation(path: &Path, info: &BundleInfo) -> Observation {
         if let Some(feed) = &info.sparkle_feed {
             o.notes.push(format!("Update feed declared by the app: {feed}"));
         }
-        o.action = Some(NextAction::new(ActionKind::BuiltInUpdater, format!("Open {file_name} and use its built-in “Check for Updates”")));
+        o.action = Some(NextAction::new(
+            ActionKind::BuiltInUpdater,
+            format!("Open {file_name} and use its built-in “Check for Updates”"),
+        ));
     }
     o
 }
@@ -177,7 +194,11 @@ impl SourceAdapter for MacApps {
         Duration::from_secs(30)
     }
     fn scan(&self, ctx: &ScanContext) -> Result<SourceOutput, AdapterError> {
-        let roots = if self.roots.is_empty() { default_roots() } else { self.roots.clone() };
+        let roots = if self.roots.is_empty() {
+            default_roots()
+        } else {
+            self.roots.clone()
+        };
         ctx.progress("Reading the Applications folder…");
         let bundles = list_bundles(&roots);
         let mut observations = Vec::with_capacity(bundles.len());
@@ -191,11 +212,25 @@ impl SourceAdapter for MacApps {
                 None => unreadable += 1,
             }
         }
-        let mut notes = vec![format!("Looked in {}.", roots.iter().map(|r| r.display().to_string()).collect::<Vec<_>>().join(" and "))];
+        let mut notes = vec![format!(
+            "Looked in {}.",
+            roots
+                .iter()
+                .map(|r| r.display().to_string())
+                .collect::<Vec<_>>()
+                .join(" and ")
+        )];
         if unreadable > 0 {
-            notes.push(format!("{unreadable} app bundle(s) had no readable Info.plist and were skipped."));
+            notes.push(format!(
+                "{unreadable} app bundle(s) had no readable Info.plist and were skipped."
+            ));
         }
-        Ok(SourceOutput { observations, freshness: Some(Freshness::NotApplicable), tool_version: None, notes })
+        Ok(SourceOutput {
+            observations,
+            freshness: Some(Freshness::NotApplicable),
+            tool_version: None,
+            notes,
+        })
     }
 }
 
@@ -228,13 +263,21 @@ mod tests {
         assert_eq!(o.name, "Notes Pro");
         assert_eq!(o.check, CheckResult::NotChecked, "inventory never claims a check");
         assert_eq!(o.action.as_ref().unwrap().kind, ActionKind::BuiltInUpdater);
-        assert!(o.identity.contains(&IdentityKey::InstallPath("/applications/notes pro.app".into())));
+        assert!(
+            o.identity
+                .contains(&IdentityKey::InstallPath("/applications/notes pro.app".into()))
+        );
         assert!(o.identity.contains(&IdentityKey::BundleId("com.example.notes".into())));
     }
 
     #[test]
     fn mas_receipt_points_to_app_store() {
-        let info = BundleInfo { bundle_id: Some("com.vendor.x".into()), short_version: Some("1".into()), mas_receipt: true, ..Default::default() };
+        let info = BundleInfo {
+            bundle_id: Some("com.vendor.x".into()),
+            short_version: Some("1".into()),
+            mas_receipt: true,
+            ..Default::default()
+        };
         let o = bundle_observation(Path::new("/Applications/X.app"), &info);
         assert_eq!(o.provenance, Some(Provenance::MacAppStoreReceipt));
         assert_eq!(o.action.unwrap().url.unwrap().url, "macappstore://showUpdatesPage");
@@ -251,7 +294,10 @@ mod tests {
         std::fs::write(dir.join("Alias.app alias"), b"").unwrap();
         std::fs::create_dir_all(dir.join(".A-update-2/A.app/Contents")).unwrap();
         let found = list_bundles(std::slice::from_ref(&dir));
-        let names: Vec<_> = found.iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        let names: Vec<_> = found
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
         assert_eq!(names, vec!["A.app", "B.app"]);
         let _ = std::fs::remove_dir_all(&dir);
     }

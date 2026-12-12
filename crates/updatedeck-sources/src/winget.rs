@@ -33,10 +33,15 @@ pub struct WinGetRow {
 pub fn parse_table(out: &str) -> Vec<WinGetRow> {
     // Progress spinners use carriage returns; keep only what follows the last one.
     let lines: Vec<String> = out.lines().map(|l| l.rsplit('\r').next().unwrap_or(l).to_string()).collect();
-    let Some(dash_ix) = lines.iter().position(|l| l.trim().len() > 10 && l.trim().chars().all(|c| c == '-')) else {
+    let Some(dash_ix) = lines
+        .iter()
+        .position(|l| l.trim().len() > 10 && l.trim().chars().all(|c| c == '-'))
+    else {
         return Vec::new();
     };
-    let Some(header) = dash_ix.checked_sub(1).map(|i| lines[i].clone()) else { return Vec::new() };
+    let Some(header) = dash_ix.checked_sub(1).map(|i| lines[i].clone()) else {
+        return Vec::new();
+    };
     let hchars: Vec<char> = header.chars().collect();
     // Column starts: first char of each header word.
     let mut starts = Vec::new();
@@ -45,7 +50,11 @@ pub fn parse_table(out: &str) -> Vec<WinGetRow> {
     while i < hchars.len() {
         if hchars[i] != ' ' && (i == 0 || hchars[i - 1] == ' ') {
             starts.push(i);
-            let end = hchars[i..].iter().position(|c| *c == ' ').map(|p| i + p).unwrap_or(hchars.len());
+            let end = hchars[i..]
+                .iter()
+                .position(|c| *c == ' ')
+                .map(|p| i + p)
+                .unwrap_or(hchars.len());
             names.push(hchars[i..end].iter().collect::<String>().to_lowercase());
             i = end;
         } else {
@@ -116,7 +125,11 @@ pub fn parse_ps_json(out: &str) -> Result<Vec<WinGetRow>, String> {
         .into_iter()
         .map(|p| WinGetRow {
             name: p.name.unwrap_or_else(|| p.id.clone()),
-            available: if p.is_update_available { p.available.filter(|a| !a.is_empty()) } else { None },
+            available: if p.is_update_available {
+                p.available.filter(|a| !a.is_empty())
+            } else {
+                None
+            },
             source: p.source.filter(|s| !s.is_empty()),
             version: p.installed_version.unwrap_or_default(),
             id: p.id,
@@ -144,14 +157,20 @@ pub fn observations(rows: &[WinGetRow], catalog_failed: bool) -> Vec<Observation
             if let Some(k) = arp_key_from_id(&r.id) {
                 // Installed app WinGet couldn't correlate with a catalog: inventory.
                 o.identity.push(IdentityKey::ArpKey(k));
-                o.notes.push("WinGet lists this app but found no package for it in its catalogs.".into());
+                o.notes
+                    .push("WinGet lists this app but found no package for it in its catalogs.".into());
                 return o;
             }
             if r.id.starts_with("MSIX\\") {
-                o.notes.push("Windows app package (MSIX) not matched to a WinGet catalog. Store apps update through the Microsoft Store.".into());
+                o.notes.push(
+                    "Windows app package (MSIX) not matched to a WinGet catalog. Store apps update through the Microsoft Store."
+                        .into(),
+                );
                 o.action = Some(
-                    NextAction::new(ActionKind::OfficialUpdater, "Check for updates in the Microsoft Store")
-                        .url(Link::new("Open Microsoft Store updates", "ms-windows-store://downloadsandupdates")),
+                    NextAction::new(ActionKind::OfficialUpdater, "Check for updates in the Microsoft Store").url(Link::new(
+                        "Open Microsoft Store updates",
+                        "ms-windows-store://downloadsandupdates",
+                    )),
                 );
                 return o;
             }
@@ -160,33 +179,52 @@ pub fn observations(rows: &[WinGetRow], catalog_failed: bool) -> Vec<Observation
                 return o;
             };
             if !truncated && !r.name.is_empty() && !r.version.is_empty() {
-                o.identity.push(IdentityKey::ArpNameVersion(r.name.to_lowercase(), r.version.to_lowercase()));
+                o.identity
+                    .push(IdentityKey::ArpNameVersion(r.name.to_lowercase(), r.version.to_lowercase()));
             }
             o.provenance = None; // A catalog match doesn't prove WinGet installed it.
             o.notes.push(format!("Matched to the WinGet \"{source}\" catalog."));
             let store = source.eq_ignore_ascii_case("msstore");
             let upgrade = if truncated {
-                o.notes.push("WinGet shortened this name or ID in its output; run `winget list` in a wide terminal to see it in full.".into());
+                o.notes.push(
+                    "WinGet shortened this name or ID in its output; run `winget list` in a wide terminal to see it in full."
+                        .into(),
+                );
                 None
             } else {
                 Some(format!("winget upgrade --id {} --exact --source {source}", r.id))
             };
-            let incomparable = r.version.is_empty() || r.version.eq_ignore_ascii_case("unknown") || r.version.starts_with('<') || r.version.starts_with('>');
+            let incomparable = r.version.is_empty()
+                || r.version.eq_ignore_ascii_case("unknown")
+                || r.version.starts_with('<')
+                || r.version.starts_with('>');
             o.check = if catalog_failed {
-                CheckResult::Unknown { reason: format!("WinGet couldn't reach its \"{source}\" catalog during this check.") }
+                CheckResult::Unknown {
+                    reason: format!("WinGet couldn't reach its \"{source}\" catalog during this check."),
+                }
             } else if let Some(a) = &r.available {
-                CheckResult::Outdated { available: a.clone(), security: None }
+                CheckResult::Outdated {
+                    available: a.clone(),
+                    security: None,
+                }
             } else if incomparable {
                 CheckResult::Unknown {
-                    reason: format!("The installed version is reported as \"{}\", which WinGet can't compare.", if r.version.is_empty() { "blank" } else { &r.version }),
+                    reason: format!(
+                        "The installed version is reported as \"{}\", which WinGet can't compare.",
+                        if r.version.is_empty() { "blank" } else { &r.version }
+                    ),
                 }
             } else {
-                CheckResult::Current { available: Some(r.version.clone()) }
+                CheckResult::Current {
+                    available: Some(r.version.clone()),
+                }
             };
             if matches!(o.check, CheckResult::Outdated { .. }) {
                 let mut a = if store {
-                    NextAction::new(ActionKind::OfficialUpdater, "Update it in the Microsoft Store")
-                        .url(Link::new("Open Microsoft Store updates", "ms-windows-store://downloadsandupdates"))
+                    NextAction::new(ActionKind::OfficialUpdater, "Update it in the Microsoft Store").url(Link::new(
+                        "Open Microsoft Store updates",
+                        "ms-windows-store://downloadsandupdates",
+                    ))
                 } else {
                     NextAction::new(ActionKind::PackageManager, "Update with WinGet (or the app's own updater)")
                 };
@@ -196,7 +234,10 @@ pub fn observations(rows: &[WinGetRow], catalog_failed: bool) -> Vec<Observation
                 o.action = Some(a);
             }
             if !truncated {
-                o.links.push(Link::new("WinGet package page (winget.run)", format!("https://winget.run/pkg/{}", r.id.replacen('.', "/", 1))));
+                o.links.push(Link::new(
+                    "WinGet package page (winget.run)",
+                    format!("https://winget.run/pkg/{}", r.id.replacen('.', "/", 1)),
+                ));
             }
             o
         })
@@ -224,7 +265,14 @@ impl SourceAdapter for WinGet {
         if let Some(ps) = find_program("powershell", &[r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"]) {
             ctx.progress("Asking WinGet (PowerShell module) for installed packages…");
             match Cmd::new(ps.to_string_lossy())
-                .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", PS_SCRIPT])
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-Command",
+                    PS_SCRIPT,
+                ])
                 .run(&ctx.cancel, ctx.deadline)
             {
                 Ok(out) => match parse_ps_json(&out.stdout) {
@@ -238,19 +286,26 @@ impl SourceAdapter for WinGet {
                         });
                     }
                     Ok(_) => notes.push("The WinGet PowerShell module returned no packages; fell back to `winget list`.".into()),
-                    Err(e) => notes.push(format!("Couldn't read the WinGet PowerShell module output ({e}); fell back to `winget list`.")),
+                    Err(e) => notes.push(format!(
+                        "Couldn't read the WinGet PowerShell module output ({e}); fell back to `winget list`."
+                    )),
                 },
                 Err(updatedeck_core::process::ProcessError::Cancelled) => return Err(AdapterError::Cancelled),
                 Err(updatedeck_core::process::ProcessError::TimedOut) => return Err(AdapterError::TimedOut),
-                Err(_) => notes.push("The Microsoft.WinGet.Client PowerShell module isn't installed; used `winget list` text output.".into()),
+                Err(_) => notes.push(
+                    "The Microsoft.WinGet.Client PowerShell module isn't installed; used `winget list` text output.".into(),
+                ),
             }
         }
         ctx.check_cancelled()?;
 
         // 2. Text table fallback.
-        let local = std::env::var("LOCALAPPDATA").map(|l| format!(r"{l}\Microsoft\WindowsApps\winget.exe")).unwrap_or_default();
-        let winget = find_program("winget", &[local.as_str()])
-            .ok_or_else(|| AdapterError::Unavailable("WinGet (App Installer) is not installed; get it from the Microsoft Store".into()))?;
+        let local = std::env::var("LOCALAPPDATA")
+            .map(|l| format!(r"{l}\Microsoft\WindowsApps\winget.exe"))
+            .unwrap_or_default();
+        let winget = find_program("winget", &[local.as_str()]).ok_or_else(|| {
+            AdapterError::Unavailable("WinGet (App Installer) is not installed; get it from the Microsoft Store".into())
+        })?;
         ctx.progress("Asking WinGet for installed packages…");
         let out = Cmd::new(winget.to_string_lossy())
             .args(["list", "--accept-source-agreements", "--disable-interactivity"])
@@ -261,7 +316,12 @@ impl SourceAdapter for WinGet {
             return Err(AdapterError::Failed(format!(
                 "couldn't read `winget list` output (exit code {:?}): {}",
                 out.code,
-                out.stdout.lines().chain(out.stderr.lines()).rev().find(|l| !l.trim().is_empty()).unwrap_or("no output")
+                out.stdout
+                    .lines()
+                    .chain(out.stderr.lines())
+                    .rev()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("no output")
             )));
         }
         let failed = out.stdout.contains("Failed when searching source") || out.stderr.contains("Failed when searching source");
@@ -269,7 +329,12 @@ impl SourceAdapter for WinGet {
             notes.push("WinGet reported that a catalog source failed to update; its results are not trusted as current.".into());
         }
         notes.push(format!("Ran `{} list`.", winget.display()));
-        Ok(SourceOutput { observations: observations(&rows, failed), freshness: Some(Freshness::Fresh { refreshed_at: None }), tool_version: None, notes })
+        Ok(SourceOutput {
+            observations: observations(&rows, failed),
+            freshness: Some(Freshness::Fresh { refreshed_at: None }),
+            tool_version: None,
+            notes,
+        })
     }
 }
 
@@ -304,14 +369,25 @@ mod tests {
             Some("winget upgrade --id Microsoft.Edge --exact --source winget")
         );
         assert!(matches!(f("7zip.7zip").check, CheckResult::Current { .. }));
-        assert!(matches!(f("Vendor.LegacyTool").check, CheckResult::Unknown { .. }), "Unknown version is not current");
+        assert!(
+            matches!(f("Vendor.LegacyTool").check, CheckResult::Unknown { .. }),
+            "Unknown version is not current"
+        );
         let arp = f("ARP");
         assert_eq!(arp.check, CheckResult::NotChecked);
-        assert_eq!(arp.identity, vec![IdentityKey::ArpKey("machine/x64/{8a69d345-d564-463c-aff1-a69d9e530f96}".into())]);
+        assert_eq!(
+            arp.identity,
+            vec![IdentityKey::ArpKey(
+                "machine/x64/{8a69d345-d564-463c-aff1-a69d9e530f96}".into()
+            )]
+        );
         let trunc = f("Contoso.SuperLong");
         assert!(trunc.action.is_none() || trunc.action.as_ref().unwrap().command.is_none());
         assert!(trunc.notes.iter().any(|n| n.contains("shortened")));
-        assert!(matches!(f("9WZDNCRFJ3TJ").action.as_ref().unwrap().kind, ActionKind::OfficialUpdater));
+        assert!(matches!(
+            f("9WZDNCRFJ3TJ").action.as_ref().unwrap().kind,
+            ActionKind::OfficialUpdater
+        ));
     }
 
     #[test]
@@ -326,7 +402,10 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].available.as_deref(), Some("2.45.1"));
         assert_eq!(rows[1].available, None, "no update → no available version");
-        let one = parse_ps_json(r#"{"Name":"X","Id":"A.X","InstalledVersion":"1","Source":"winget","IsUpdateAvailable":false,"Available":"1"}"#).unwrap();
+        let one = parse_ps_json(
+            r#"{"Name":"X","Id":"A.X","InstalledVersion":"1","Source":"winget","IsUpdateAvailable":false,"Available":"1"}"#,
+        )
+        .unwrap();
         assert_eq!(one.len(), 1);
     }
 }

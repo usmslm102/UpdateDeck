@@ -11,7 +11,13 @@ pub fn relative(then: UnixTime, now: UnixTime) -> String {
         return "just now".into();
     }
     let d = now - then;
-    let plural = |n: u64, unit: &str| if n == 1 { format!("1 {unit} ago") } else { format!("{n} {unit}s ago") };
+    let plural = |n: u64, unit: &str| {
+        if n == 1 {
+            format!("1 {unit} ago")
+        } else {
+            format!("{n} {unit}s ago")
+        }
+    };
     match d {
         0..=59 => "just now".into(),
         60..=3599 => plural(d / 60, "minute"),

@@ -137,7 +137,10 @@ pub struct Link {
 
 impl Link {
     pub fn new(label: impl Into<String>, url: impl Into<String>) -> Self {
-        Self { label: label.into(), url: url.into() }
+        Self {
+            label: label.into(),
+            url: url.into(),
+        }
     }
 }
 
@@ -158,7 +161,10 @@ pub enum CheckResult {
     /// The source's newest version for this channel is the installed one.
     Current { available: Option<String> },
     /// The source has a newer version for this channel.
-    Outdated { available: String, security: Option<SecurityEvidence> },
+    Outdated {
+        available: String,
+        security: Option<SecurityEvidence>,
+    },
     /// The source knows the item but cannot compare (e.g. "Unknown" version,
     /// unversioned cask, package not in any configured repository).
     Unknown { reason: String },
@@ -194,10 +200,20 @@ pub struct NextAction {
 
 impl NextAction {
     pub fn none() -> Self {
-        Self { kind: ActionKind::None, label: "No action needed".into(), command: None, url: None }
+        Self {
+            kind: ActionKind::None,
+            label: "No action needed".into(),
+            command: None,
+            url: None,
+        }
     }
     pub fn new(kind: ActionKind, label: impl Into<String>) -> Self {
-        Self { kind, label: label.into(), command: None, url: None }
+        Self {
+            kind,
+            label: label.into(),
+            command: None,
+            url: None,
+        }
     }
     pub fn command(mut self, command: impl Into<String>) -> Self {
         self.command = Some(command.into());
@@ -269,9 +285,15 @@ pub enum Freshness {
 pub enum SourceStatus {
     Ok,
     /// The tool is not installed or this source does not apply here.
-    Unavailable { reason: String },
-    Failed { reason: String },
-    TimedOut { after_secs: u64 },
+    Unavailable {
+        reason: String,
+    },
+    Failed {
+        reason: String,
+    },
+    TimedOut {
+        after_secs: u64,
+    },
     Cancelled,
 }
 
@@ -374,7 +396,9 @@ pub enum RowStatus {
     SecurityUpdate,
     UpdateAvailable,
     UpToDate,
-    CouldntCheck { reason: String },
+    CouldntCheck {
+        reason: String,
+    },
     /// A source that might know this app is still running.
     Checking,
 }

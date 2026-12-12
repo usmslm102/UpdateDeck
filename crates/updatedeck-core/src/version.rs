@@ -124,7 +124,10 @@ fn tail_vs_end(first: &Token<'_>, rest: &[Token<'_>]) -> Ordering {
     match first {
         // Only zeros left: equal (1.2.0.0 == 1.2).
         Token::Num(_) => {
-            if rest.iter().all(|t| matches!(t, Token::Num(n) if n.trim_start_matches('0').is_empty())) {
+            if rest
+                .iter()
+                .all(|t| matches!(t, Token::Num(n) if n.trim_start_matches('0').is_empty()))
+            {
                 Ordering::Equal
             } else {
                 Ordering::Greater
@@ -152,9 +155,7 @@ fn strip_v(v: &str) -> &str {
 // WinGet
 
 fn winget(a: &str, b: &str) -> Option<Ordering> {
-    let bad = |v: &str| {
-        v.eq_ignore_ascii_case("unknown") || v.starts_with('<') || v.starts_with('>') || v.contains('…')
-    };
+    let bad = |v: &str| v.eq_ignore_ascii_case("unknown") || v.starts_with('<') || v.starts_with('>') || v.contains('…');
     if bad(a) || bad(b) {
         return None;
     }
@@ -246,7 +247,11 @@ impl<'a> DebVersion<'a> {
         if upstream.is_empty() {
             return None;
         }
-        Some(Self { epoch, upstream, revision })
+        Some(Self {
+            epoch,
+            upstream,
+            revision,
+        })
     }
 }
 
@@ -267,8 +272,16 @@ fn deb_cmp_part(a: &str, b: &str) -> Ordering {
     while i < a.len() || j < b.len() {
         // Non-digit prefix.
         while (i < a.len() && !a[i].is_ascii_digit()) || (j < b.len() && !b[j].is_ascii_digit()) {
-            let ac = if i < a.len() && !a[i].is_ascii_digit() { Some(a[i]) } else { None };
-            let bc = if j < b.len() && !b[j].is_ascii_digit() { Some(b[j]) } else { None };
+            let ac = if i < a.len() && !a[i].is_ascii_digit() {
+                Some(a[i])
+            } else {
+                None
+            };
+            let bc = if j < b.len() && !b[j].is_ascii_digit() {
+                Some(b[j])
+            } else {
+                None
+            };
             let (oa, ob) = (deb_order(ac), deb_order(bc));
             if oa != ob {
                 return oa.cmp(&ob);

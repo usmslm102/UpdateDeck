@@ -8,7 +8,9 @@ const WORDS: &[&str] = &[
     "Atlas", "Beacon", "Cinder", "Delta", "Ember", "Fable", "Granite", "Harbor", "Iris", "Juniper", "Kestrel", "Lumen",
     "Meridian", "Nimbus", "Orbit", "Prism", "Quartz", "Raven", "Summit", "Tundra", "Umbra", "Vertex", "Willow", "Zephyr",
 ];
-const SUFFIX: &[&str] = &["Studio", "Notes", "Sync", "CLI", "Player", "Drive", "Mail", "Editor", "VPN", "Tools", "Lab", "Desk"];
+const SUFFIX: &[&str] = &[
+    "Studio", "Notes", "Sync", "CLI", "Player", "Drive", "Mail", "Editor", "VPN", "Tools", "Lab", "Desk",
+];
 
 /// Simple xorshift so the fixture is identical on every platform.
 struct Rng(u64);
@@ -47,19 +49,32 @@ pub fn rows(count: usize, now: UnixTime) -> Vec<AppRow> {
                     RowStatus::SecurityUpdate,
                     Some(format!("{major}.{minor}.{}", 10 + rng.below(5))),
                     Evidence::Verified,
-                    NextAction::new(ActionKind::PackageManager, "Install this security update").command(format!("fixture upgrade {i}")),
-                    Some(SecurityEvidence { reason: "Fixture: marked security for testing".into(), advisories: vec![] }),
+                    NextAction::new(ActionKind::PackageManager, "Install this security update")
+                        .command(format!("fixture upgrade {i}")),
+                    Some(SecurityEvidence {
+                        reason: "Fixture: marked security for testing".into(),
+                        advisories: vec![],
+                    }),
                 ),
                 5..=29 => (
                     RowStatus::UpdateAvailable,
                     Some(format!("{major}.{}.0", minor + 1)),
                     Evidence::Verified,
-                    NextAction::new(ActionKind::PackageManager, "Update with the package manager").command(format!("fixture upgrade {i}")),
+                    NextAction::new(ActionKind::PackageManager, "Update with the package manager")
+                        .command(format!("fixture upgrade {i}")),
                     None,
                 ),
-                30..=84 => (RowStatus::UpToDate, Some(installed.clone()), Evidence::Verified, NextAction::none(), None),
+                30..=84 => (
+                    RowStatus::UpToDate,
+                    Some(installed.clone()),
+                    Evidence::Verified,
+                    NextAction::none(),
+                    None,
+                ),
                 _ => (
-                    RowStatus::CouldntCheck { reason: "Fixture: no update source tracks this app".into() },
+                    RowStatus::CouldntCheck {
+                        reason: "Fixture: no update source tracks this app".into(),
+                    },
                     None,
                     Evidence::Detected,
                     NextAction::new(ActionKind::Manual, "Check the vendor's website"),

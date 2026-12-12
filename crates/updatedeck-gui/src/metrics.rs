@@ -20,7 +20,8 @@ pub struct Metrics {
     pub per_source: Vec<serde_json::Value>,
     pub rows: usize,
     pub idle_rss_bytes: Option<u64>,
-    pub smoke: Vec<(String, f64)>,
+    /// (step, ms until the next frame was presented, ms of filter+sort work if any)
+    pub smoke: Vec<(String, f64, Option<f64>)>,
     pub fixture_rows: Option<usize>,
 }
 
@@ -47,7 +48,11 @@ impl Metrics {
             "rows": self.rows,
             "fixture_rows": self.fixture_rows,
             "idle_memory_mb": self.idle_rss_bytes.map(|b| (b as f64 / 1_048_576.0 * 10.0).round() / 10.0),
-            "smoke_test_ms": self.smoke.iter().map(|(k, v)| json!({"step": k, "ms": (v * 100.0).round() / 100.0})).collect::<Vec<_>>(),
+            "smoke_test": self.smoke.iter().map(|(k, frame, work)| json!({
+                "step": k,
+                "to_next_frame_ms": (frame * 100.0).round() / 100.0,
+                "filter_sort_ms": work.map(|w| (w * 100.0).round() / 100.0),
+            })).collect::<Vec<_>>(),
         })
     }
 
@@ -60,10 +65,10 @@ impl Metrics {
         if self.enabled {
             eprintln!("[updatedeck metrics]\n{text}");
         }
-        if let Some(p) = &self.out_path {
-            if let Err(e) = std::fs::write(p, &text) {
-                eprintln!("could not write metrics to {p}: {e}");
-            }
+        if let Some(p) = &self.out_path
+            && let Err(e) = std::fs::write(p, &text)
+        {
+            eprintln!("could not write metrics to {p}: {e}");
         }
     }
 }

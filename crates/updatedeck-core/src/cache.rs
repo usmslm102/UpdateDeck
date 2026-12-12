@@ -32,7 +32,13 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn new(scanned_at: UnixTime, complete: bool, sources: Vec<SourceSummary>, rows: Vec<AppRow>) -> Self {
-        Self { format: FORMAT_VERSION, scanned_at, complete, sources, rows }
+        Self {
+            format: FORMAT_VERSION,
+            scanned_at,
+            complete,
+            sources,
+            rows,
+        }
     }
 }
 

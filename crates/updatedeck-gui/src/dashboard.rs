@@ -22,7 +22,7 @@ use updatedeck_core::engine::{ScanEvent, start_scan};
 use updatedeck_core::matrix::{self, Support};
 use updatedeck_core::model::*;
 use updatedeck_core::process::CancelToken;
-use updatedeck_core::reconcile::{group_counts, reconcile, ReconcileInput};
+use updatedeck_core::reconcile::{ReconcileInput, group_counts, reconcile};
 use updatedeck_core::session::{ScanSession, SourceState};
 use updatedeck_core::{fixture, timefmt};
 
@@ -30,12 +30,19 @@ use crate::details;
 use crate::metrics::Metrics;
 use crate::table::{AppTable, Filter};
 
-actions!(updatedeck, [CheckNow, CancelScan, FocusSearch, ToggleTheme, NextTab, PrevTab, ShowSources]);
+actions!(
+    updatedeck,
+    [CheckNow, CancelScan, FocusSearch, ToggleTheme, NextTab, PrevTab, ShowSources]
+);
 
 /// `cmd-` on macOS, `ctrl-` elsewhere.
 macro_rules! primary_mod {
     ($k:literal) => {
-        if cfg!(target_os = "macos") { concat!("cmd-", $k) } else { concat!("ctrl-", $k) }
+        if cfg!(target_os = "macos") {
+            concat!("cmd-", $k)
+        } else {
+            concat!("ctrl-", $k)
+        }
     };
 }
 
@@ -99,9 +106,8 @@ impl Dashboard {
         let mut subs = Vec::new();
         subs.push(cx.subscribe(&search, |this, input, event, cx| {
             if matches!(event, InputEvent::Change) {
-                let q = input.read(cx).value().to_string();
-                this.table.update(cx, |t, cx| AppTable::update(t, |d| d.set_query(q), cx));
-                this.sync_selection(cx);
+                let _ = input;
+                this.apply_query(cx);
             }
         }));
         subs.push(cx.subscribe(&table, |this, table, event, cx| match event {
@@ -121,7 +127,11 @@ impl Dashboard {
             }
         }));
 
-        let cache_path = if opts.use_cache && opts.fixture_rows.is_none() { cache::default_path() } else { None };
+        let cache_path = if opts.use_cache && opts.fixture_rows.is_none() {
+            cache::default_path()
+        } else {
+            None
+        };
         let mut this = Self {
             focus,
             table,
@@ -144,23 +154,26 @@ impl Dashboard {
             _subscriptions: subs,
         };
 
+        this.metrics = std::mem::take(&mut metrics);
         // Last known inventory first: no package manager or network involved.
         if let Some(n) = opts.fixture_rows {
             let rows = fixture::rows(n, now_unix());
-            metrics.fixture_rows = Some(n);
+            this.metrics.fixture_rows = Some(n);
             this.origin = DataOrigin::Fixture(n);
             this.set_rows(rows, cx);
         } else if let Some(path) = &this.cache_path {
             let t0 = Instant::now();
             if let Some(snap) = cache::load(path) {
-                metrics.cache_load = Some(t0.elapsed());
-                metrics.cached_rows = snap.rows.len();
-                this.origin = DataOrigin::Cached { scanned_at: snap.scanned_at, complete: snap.complete };
+                this.metrics.cache_load = Some(t0.elapsed());
+                this.metrics.cached_rows = snap.rows.len();
+                this.origin = DataOrigin::Cached {
+                    scanned_at: snap.scanned_at,
+                    complete: snap.complete,
+                };
                 this.sources = snap.sources;
                 this.set_rows(snap.rows, cx);
             }
         }
-        this.metrics = metrics;
         this.focus.focus(window, cx);
 
         let stale_cache = match this.origin {
@@ -171,6 +184,9 @@ impl Dashboard {
         if opts.auto_scan && stale_cache {
             // Start after the first frame so the window paints first.
             cx.on_next_frame(window, |this, window, cx| this.start_scan(window, cx));
+        } else if !opts.smoke_test {
+            // No scan on launch: report startup metrics once idle.
+            this.after_scan_done(cx);
         }
         if this.screenshots.is_some() && !opts.auto_scan {
             cx.on_next_frame(window, |this, window, cx| this.run_screenshots(window, cx));
@@ -212,17 +228,32 @@ impl Dashboard {
         cx.notify();
     }
 
+    /// Filter the table by the search box's current text.
+    fn apply_query(&mut self, cx: &mut Context<Self>) {
+        let q = self.search.read(cx).value().to_string();
+        self.table.update(cx, |t, cx| AppTable::update(t, |d| d.set_query(q), cx));
+        self.sync_selection(cx);
+    }
+
     /// Keep the details panel on the same app (by key) after rows change.
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
         if let Some(sel) = &self.selected {
-            let fresh = self.table.read(cx).delegate().rows().iter().find(|r| r.key == sel.key).cloned();
+            let fresh = self
+                .table
+                .read(cx)
+                .delegate()
+                .rows()
+                .iter()
+                .find(|r| r.key == sel.key)
+                .cloned();
             self.selected = fresh;
         }
     }
 
     fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.filter = filter;
-        self.table.update(cx, |t, cx| AppTable::update(t, |d| d.set_filter(filter), cx));
+        self.table
+            .update(cx, |t, cx| AppTable::update(t, |d| d.set_filter(filter), cx));
         cx.notify();
     }
 
@@ -271,10 +302,18 @@ impl Dashboard {
                 }
                 let done = batch.iter().any(|e| matches!(e, ScanEvent::AllDone { .. }));
                 // Fold events on the UI thread (cheap), reconcile off it.
-                let Ok(input) = this.update(cx, |this, cx| this.apply_events(batch, cx)) else { break };
+                let Ok(input) = this.update(cx, |this, cx| this.apply_events(batch, cx)) else {
+                    break;
+                };
                 if let Some((reports, pending)) = input {
                     let rows = cx
-                        .background_spawn(async move { reconcile(&ReconcileInput { reports: &reports, pending: &pending, now: now_unix() }) })
+                        .background_spawn(async move {
+                            reconcile(&ReconcileInput {
+                                reports: &reports,
+                                pending: &pending,
+                                now: now_unix(),
+                            })
+                        })
                         .await;
                     if this.update(cx, |this, cx| this.on_rows(rows, done, cx)).is_err() {
                         break;
@@ -382,35 +421,80 @@ impl Dashboard {
         cx.spawn_in(window, async move |this, cx| {
             type Step = Box<dyn Fn(&mut Dashboard, &mut Window, &mut Context<Dashboard>)>;
             let steps: Vec<(&str, Step)> = vec![
-                ("tab: Security updates", Box::new(|d, _, cx| d.set_filter(Filter::Group(Group::Security), cx))),
+                (
+                    "tab: Security updates",
+                    Box::new(|d, _, cx| d.set_filter(Filter::Group(Group::Security), cx)),
+                ),
                 ("tab: All apps", Box::new(|d, _, cx| d.set_filter(Filter::All, cx))),
-                ("search: \"atlas\"", Box::new(|d, w, cx| d.search.update(cx, |s, cx| s.set_value("atlas", w, cx)))),
-                ("search: \"atlas studio 4\"", Box::new(|d, w, cx| d.search.update(cx, |s, cx| s.set_value("atlas studio 4", w, cx)))),
-                ("clear search", Box::new(|d, w, cx| d.search.update(cx, |s, cx| s.set_value("", w, cx)))),
-                ("sort: App descending", Box::new(|d, _, cx| d.table.update(cx, |t, cx| AppTable::update(t, |a| a.set_sort(0, ColumnSort::Descending), cx)))),
-                ("sort: Status ascending", Box::new(|d, _, cx| d.table.update(cx, |t, cx| AppTable::update(t, |a| a.set_sort(1, ColumnSort::Ascending), cx)))),
-                ("sort: Installed ascending", Box::new(|d, _, cx| d.table.update(cx, |t, cx| AppTable::update(t, |a| a.set_sort(2, ColumnSort::Ascending), cx)))),
-                ("scroll to last row + select", Box::new(|d, _, cx| {
-                    d.table.update(cx, |t, cx| {
-                        let last = t.delegate().visible_len().saturating_sub(1);
-                        t.scroll_to_row(last, cx);
-                        t.set_selected_row(last, cx);
-                    })
-                })),
-                ("scroll to top", Box::new(|d, _, cx| d.table.update(cx, |t, cx| t.scroll_to_row(0, cx)))),
+                (
+                    "search: \"atlas\"",
+                    Box::new(|d, w, cx| {
+                        d.search.update(cx, |s, cx| s.set_value("atlas", w, cx));
+                        d.apply_query(cx)
+                    }),
+                ),
+                (
+                    "search: \"atlas studio 4\"",
+                    Box::new(|d, w, cx| {
+                        d.search.update(cx, |s, cx| s.set_value("atlas studio 4", w, cx));
+                        d.apply_query(cx)
+                    }),
+                ),
+                (
+                    "clear search",
+                    Box::new(|d, w, cx| {
+                        d.search.update(cx, |s, cx| s.set_value("", w, cx));
+                        d.apply_query(cx)
+                    }),
+                ),
+                (
+                    "sort: App descending",
+                    Box::new(|d, _, cx| {
+                        d.table
+                            .update(cx, |t, cx| AppTable::update(t, |a| a.set_sort(0, ColumnSort::Descending), cx))
+                    }),
+                ),
+                (
+                    "sort: Status ascending",
+                    Box::new(|d, _, cx| {
+                        d.table
+                            .update(cx, |t, cx| AppTable::update(t, |a| a.set_sort(1, ColumnSort::Ascending), cx))
+                    }),
+                ),
+                (
+                    "sort: Installed ascending",
+                    Box::new(|d, _, cx| {
+                        d.table
+                            .update(cx, |t, cx| AppTable::update(t, |a| a.set_sort(2, ColumnSort::Ascending), cx))
+                    }),
+                ),
+                (
+                    "scroll to last row + select",
+                    Box::new(|d, _, cx| {
+                        d.table.update(cx, |t, cx| {
+                            let last = t.delegate().visible_len().saturating_sub(1);
+                            t.scroll_to_row(last, cx);
+                            t.set_selected_row(last, cx);
+                        })
+                    }),
+                ),
+                (
+                    "scroll to top",
+                    Box::new(|d, _, cx| d.table.update(cx, |t, cx| t.scroll_to_row(0, cx))),
+                ),
             ];
             cx.background_executor().timer(Duration::from_millis(300)).await;
             for (name, step) in steps {
                 let (tx, rx) = std::sync::mpsc::channel::<Duration>();
+                let mut before = 0;
                 let _ = this.update_in(cx, |this, window, cx| {
+                    before = this.table.read(cx).delegate().rebuilds;
                     let t0 = Instant::now();
                     step(this, window, cx);
-                    let compute = this.table.read(cx).delegate().last_refilter;
                     window.on_next_frame(move |_, _| {
                         let _ = tx.send(t0.elapsed());
                     });
                     window.refresh();
-                    this.metrics.smoke.push((format!("{name} (filter+sort only)"), compute.as_secs_f64() * 1000.0));
                 });
                 let mut waited = Duration::ZERO;
                 let frame = loop {
@@ -420,11 +504,17 @@ impl Dashboard {
                     if waited > Duration::from_secs(5) {
                         break None;
                     }
-                    cx.background_executor().timer(Duration::from_millis(2)).await;
-                    waited += Duration::from_millis(2);
+                    cx.background_executor().timer(Duration::from_millis(1)).await;
+                    waited += Duration::from_millis(1);
                 };
-                let _ = this.update(cx, |this, _| {
-                    this.metrics.smoke.push((format!("{name} (to next frame)"), frame.map(|d| d.as_secs_f64() * 1000.0).unwrap_or(-1.0)));
+                let _ = this.update(cx, |this, cx| {
+                    let d = this.table.read(cx).delegate();
+                    let compute = (d.rebuilds > before).then_some(d.last_refilter.as_secs_f64() * 1000.0);
+                    this.metrics.smoke.push((
+                        name.to_string(),
+                        frame.map(|d| d.as_secs_f64() * 1000.0).unwrap_or(-1.0),
+                        compute,
+                    ));
                 });
                 cx.background_executor().timer(Duration::from_millis(150)).await;
             }
@@ -454,17 +544,23 @@ impl Dashboard {
             };
             let steps: Vec<(&str, Step)> = vec![
                 ("01-overview", Box::new(|_, _, _| {})),
-                ("02-details", Box::new(move |d, w, cx| select_first(d, w, cx))),
-                ("03-couldnt-check", Box::new(move |d, w, cx| {
-                    d.user_picked_tab = true;
-                    d.set_filter(Filter::Group(Group::CouldntCheck), cx);
-                    select_first(d, w, cx);
-                })),
-                ("04-theme-toggled", Box::new(|d, w, cx| {
-                    d.user_picked_tab = true;
-                    d.set_filter(Filter::Group(Group::Other), cx);
-                    d.toggle_theme(w, cx);
-                })),
+                ("02-details", Box::new(select_first)),
+                (
+                    "03-couldnt-check",
+                    Box::new(move |d, w, cx| {
+                        d.user_picked_tab = true;
+                        d.set_filter(Filter::Group(Group::CouldntCheck), cx);
+                        select_first(d, w, cx);
+                    }),
+                ),
+                (
+                    "04-theme-toggled",
+                    Box::new(|d, w, cx| {
+                        d.user_picked_tab = true;
+                        d.set_filter(Filter::Group(Group::Other), cx);
+                        d.toggle_theme(w, cx);
+                    }),
+                ),
                 ("05-sources", Box::new(|d, w, cx| d.open_sources_dialog(w, cx))),
             ];
             for (name, step) in steps {
@@ -625,8 +721,16 @@ impl Dashboard {
                 Button::new("theme")
                     .ghost()
                     .icon(if dark { IconName::Sun } else { IconName::Moon })
-                    .tooltip(if dark { "Switch to light theme" } else { "Switch to dark theme" })
-                    .accessibility_label(if dark { "Switch to light theme" } else { "Switch to dark theme" })
+                    .tooltip(if dark {
+                        "Switch to light theme"
+                    } else {
+                        "Switch to dark theme"
+                    })
+                    .accessibility_label(if dark {
+                        "Switch to light theme"
+                    } else {
+                        "Switch to dark theme"
+                    })
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx))),
             )
             .when(scanning, |el| {
@@ -679,7 +783,12 @@ impl Dashboard {
             }
         }
         if chips.is_empty() && updatedeck_sources::default_adapters().is_empty() {
-            chips.push(div().text_sm().child("No update source is available for this operating system yet.").into_any_element());
+            chips.push(
+                div()
+                    .text_sm()
+                    .child("No update source is available for this operating system yet.")
+                    .into_any_element(),
+            );
         }
         h_flex().px_4().py_2().gap_2().flex_wrap().children(chips)
     }
@@ -687,13 +796,22 @@ impl Dashboard {
     fn render_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme();
         let (text, warn) = match &self.origin {
-            DataOrigin::Fixture(n) => (format!("Fixture data: {n} synthetic rows for testing. This is not a scan of your computer."), true),
+            DataOrigin::Fixture(n) => (
+                format!("Fixture data: {n} synthetic rows for testing. This is not a scan of your computer."),
+                true,
+            ),
             DataOrigin::Cached { scanned_at, .. } if !self.scanning() => (
-                format!("Showing results from your last check ({}). Press Check now for fresh results.", timefmt::relative(*scanned_at, now_unix())),
+                format!(
+                    "Showing results from your last check ({}). Press Check now for fresh results.",
+                    timefmt::relative(*scanned_at, now_unix())
+                ),
                 false,
             ),
             DataOrigin::Cached { .. } => ("Showing your last results while checking again…".into(), false),
-            DataOrigin::Empty if self.scanning() => ("Checking this computer for the first time. Results appear as each source finishes.".into(), false),
+            DataOrigin::Empty if self.scanning() => (
+                "Checking this computer for the first time. Results appear as each source finishes.".into(),
+                false,
+            ),
             _ => return None,
         };
         Some(
@@ -704,7 +822,11 @@ impl Dashboard {
                 .py_2()
                 .rounded_md()
                 .text_sm()
-                .bg(if warn { theme.warning.opacity(0.15) } else { theme.info.opacity(0.12) })
+                .bg(if warn {
+                    theme.warning.opacity(0.15)
+                } else {
+                    theme.info.opacity(0.12)
+                })
                 .border_1()
                 .border_color(if warn { theme.warning } else { theme.info })
                 .child(text)
@@ -759,7 +881,10 @@ impl Dashboard {
     fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let os_update: Option<(&str, &str)> = if cfg!(target_os = "macos") {
-            Some(("Open Software Update", "x-apple.systempreferences:com.apple.Software-Update-Settings.extension"))
+            Some((
+                "Open Software Update",
+                "x-apple.systempreferences:com.apple.Software-Update-Settings.extension",
+            ))
         } else if cfg!(windows) {
             Some(("Open Windows Update", "ms-settings:windowsupdate"))
         } else {
@@ -783,7 +908,11 @@ impl Dashboard {
 
     fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.user_theme = true;
-        let mode = if cx.theme().is_dark() { ThemeMode::Light } else { ThemeMode::Dark };
+        let mode = if cx.theme().is_dark() {
+            ThemeMode::Light
+        } else {
+            ThemeMode::Dark
+        };
         Theme::change(mode, Some(window), cx);
         cx.notify();
     }
@@ -813,15 +942,30 @@ fn done_chip(sum: &SourceSummary) -> (String, String, Option<IconName>, bool) {
             Some(IconName::CircleCheck),
             false,
         ),
-        SourceStatus::Unavailable { reason } => (format!("{}: not available", sum.source.label()), reason.clone(), Some(IconName::Ban), false),
-        SourceStatus::Failed { reason } => (format!("{}: failed", sum.source.label()), reason.clone(), Some(IconName::CircleX), false),
+        SourceStatus::Unavailable { reason } => (
+            format!("{}: not available", sum.source.label()),
+            reason.clone(),
+            Some(IconName::Ban),
+            false,
+        ),
+        SourceStatus::Failed { reason } => (
+            format!("{}: failed", sum.source.label()),
+            reason.clone(),
+            Some(IconName::CircleX),
+            false,
+        ),
         SourceStatus::TimedOut { after_secs } => (
             format!("{}: timed out", sum.source.label()),
             format!("No answer within {after_secs} s; results from this source are missing."),
             Some(IconName::TriangleAlert),
             false,
         ),
-        SourceStatus::Cancelled => (format!("{}: cancelled", sum.source.label()), "You cancelled the check.".into(), Some(IconName::CircleX), false),
+        SourceStatus::Cancelled => (
+            format!("{}: cancelled", sum.source.label()),
+            "You cancelled the check.".into(),
+            Some(IconName::CircleX),
+            false,
+        ),
     }
 }
 
@@ -836,7 +980,11 @@ impl Render for Dashboard {
         if self.metrics.first_render.is_none() {
             self.metrics.first_render = Some(self.metrics.since_start());
             if self.metrics.enabled {
-                eprintln!("[updatedeck] first render after {:?} ({} rows)", self.metrics.first_render.unwrap(), self.total);
+                eprintln!(
+                    "[updatedeck] first render after {:?} ({} rows)",
+                    self.metrics.first_render.unwrap(),
+                    self.total
+                );
             }
         }
         if self.screenshots_pending {
@@ -876,10 +1024,19 @@ impl Render for Dashboard {
                     .gap_3()
                     .child(
                         div().w(px(360.)).child(
-                            Input::new(&self.search).small().cleanable(true).prefix(IconName::Search).aria_label("Search apps"),
+                            Input::new(&self.search)
+                                .small()
+                                .cleanable(true)
+                                .prefix(IconName::Search)
+                                .aria_label("Search apps"),
                         ),
                     )
-                    .child(div().text_sm().text_color(cx.theme().muted_foreground).child(format!("{visible} shown"))),
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("{visible} shown")),
+                    ),
             )
             .child(
                 div().flex_1().min_h_0().child(
@@ -889,7 +1046,12 @@ impl Render for Dashboard {
                                 .size_full()
                                 .pl_4()
                                 .pb_2()
-                                .child(DataTable::new(&self.table).stripe(true).bordered(true).accessibility_label("Apps"))
+                                .child(
+                                    DataTable::new(&self.table)
+                                        .stripe(true)
+                                        .bordered(true)
+                                        .accessibility_label("Apps"),
+                                )
                                 .into_any_element(),
                         )
                         .child(

@@ -43,8 +43,17 @@ pub fn parse_dpkg(out: &str) -> Vec<DpkgEntry> {
                 return None;
             }
             let name = f[0].trim().to_string();
-            let source = if f[1].trim().is_empty() { name.clone() } else { f[1].trim().to_string() };
-            Some(DpkgEntry { name, source, version: f[2].trim().to_string(), arch: f[3].trim().to_string() })
+            let source = if f[1].trim().is_empty() {
+                name.clone()
+            } else {
+                f[1].trim().to_string()
+            };
+            Some(DpkgEntry {
+                name,
+                source,
+                version: f[2].trim().to_string(),
+                arch: f[3].trim().to_string(),
+            })
         })
         .collect()
 }
@@ -89,7 +98,11 @@ pub fn parse_apt_list(out: &str) -> Vec<AptLine> {
                 suites: suites.split(',').map(str::to_string).collect(),
                 version,
                 arch,
-                flags: flags.split(',').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect(),
+                flags: flags
+                    .split(',')
+                    .map(|f| f.trim().to_string())
+                    .filter(|f| !f.is_empty())
+                    .collect(),
             })
         })
         .collect()
@@ -182,7 +195,8 @@ impl SourceAdapter for Apt {
     fn scan(&self, ctx: &ScanContext) -> Result<SourceOutput, AdapterError> {
         let dpkg_query = find_program("dpkg-query", &["/usr/bin/dpkg-query"])
             .ok_or_else(|| AdapterError::Unavailable("dpkg is not installed (this isn't a Debian/Ubuntu system)".into()))?;
-        let apt = find_program("apt", &["/usr/bin/apt"]).ok_or_else(|| AdapterError::Unavailable("apt is not installed".into()))?;
+        let apt =
+            find_program("apt", &["/usr/bin/apt"]).ok_or_else(|| AdapterError::Unavailable("apt is not installed".into()))?;
         let mut notes = Vec::new();
         if let Ok(text) = std::fs::read_to_string("/etc/os-release") {
             let (id, codename) = os_release(&text);
@@ -213,14 +227,23 @@ impl SourceAdapter for Apt {
         let observations = observations(&dpkg, &parse_apt_list(&installed.stdout), &parse_apt_list(&upgradable.stdout));
         let now = now_unix();
         let freshness = match lists_refreshed_at() {
-            Some(t) if now.saturating_sub(t) > STALE_AFTER_SECS => {
-                Freshness::Stale { refreshed_at: t, refresh_hint: "sudo apt update   (or open Software Updater)".into() }
-            }
+            Some(t) if now.saturating_sub(t) > STALE_AFTER_SECS => Freshness::Stale {
+                refreshed_at: t,
+                refresh_hint: "sudo apt update   (or open Software Updater)".into(),
+            },
             Some(t) => Freshness::Fresh { refreshed_at: Some(t) },
-            None => Freshness::Stale { refreshed_at: 0, refresh_hint: "sudo apt update".into() },
+            None => Freshness::Stale {
+                refreshed_at: 0,
+                refresh_hint: "sudo apt update".into(),
+            },
         };
         notes.push("Ran `dpkg-query -W`, `apt list --installed` and `apt list --upgradable`. Phased updates may be listed before Software Updater offers them.".into());
-        Ok(SourceOutput { observations, freshness: Some(freshness), tool_version: None, notes })
+        Ok(SourceOutput {
+            observations,
+            freshness: Some(freshness),
+            tool_version: None,
+            notes,
+        })
     }
 }
 
@@ -241,7 +264,9 @@ mod tests {
 
     #[test]
     fn parses_apt_lines() {
-        let l = parse_apt_list("Listing... Done\nopenssl/noble-updates,noble-security 3.0.13-0ubuntu3.5 amd64 [upgradable from: 3.0.13-0ubuntu3.4]\n");
+        let l = parse_apt_list(
+            "Listing... Done\nopenssl/noble-updates,noble-security 3.0.13-0ubuntu3.5 amd64 [upgradable from: 3.0.13-0ubuntu3.4]\n",
+        );
         assert_eq!(l.len(), 1);
         assert_eq!(l[0].suites, vec!["noble-updates", "noble-security"]);
         assert_eq!(l[0].flag_value("upgradable from:"), Some("3.0.13-0ubuntu3.4"));
@@ -250,7 +275,10 @@ mod tests {
     #[test]
     fn dpkg_skips_removed_packages() {
         let d = parse_dpkg(DPKG);
-        assert!(d.iter().all(|e| e.name != "oldpkg"), "rc (config-files) packages are not installed");
+        assert!(
+            d.iter().all(|e| e.name != "oldpkg"),
+            "rc (config-files) packages are not installed"
+        );
         assert_eq!(d.iter().find(|e| e.name == "libssl3t64").unwrap().source, "openssl");
     }
 
@@ -259,7 +287,10 @@ mod tests {
         let v = obs();
         let ssl = find(&v, "libssl3t64:amd64");
         match &ssl.check {
-            CheckResult::Outdated { available, security: Some(sec) } => {
+            CheckResult::Outdated {
+                available,
+                security: Some(sec),
+            } => {
                 assert_eq!(available, "3.0.13-0ubuntu3.5");
                 assert!(sec.reason.contains("noble-security"));
                 assert!(sec.advisories[0].url.contains("package=openssl"));
@@ -267,7 +298,10 @@ mod tests {
             other => panic!("{other:?}"),
         }
         let vim = find(&v, "vim:amd64");
-        assert!(matches!(vim.check, CheckResult::Outdated { security: None, .. }), "updates-only pocket is not security");
+        assert!(
+            matches!(vim.check, CheckResult::Outdated { security: None, .. }),
+            "updates-only pocket is not security"
+        );
     }
 
     #[test]
@@ -281,6 +315,9 @@ mod tests {
 
     #[test]
     fn os_release_fields() {
-        assert_eq!(os_release("NAME=\"Ubuntu\"\nID=ubuntu\nVERSION_CODENAME=noble\n"), (Some("ubuntu".into()), Some("noble".into())));
+        assert_eq!(
+            os_release("NAME=\"Ubuntu\"\nID=ubuntu\nVERSION_CODENAME=noble\n"),
+            (Some("ubuntu".into()), Some("noble".into()))
+        );
     }
 }

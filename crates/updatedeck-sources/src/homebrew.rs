@@ -114,7 +114,11 @@ impl Cask {
             let target = list.iter().find_map(|v| v.get("target").and_then(|t| t.as_str()));
             let source = list.iter().find_map(|v| v.as_str())?;
             let name = target.unwrap_or_else(|| source.rsplit('/').next().unwrap_or(source));
-            return Some(if name.starts_with('/') { PathBuf::from(name) } else { appdir.join(name) });
+            return Some(if name.starts_with('/') {
+                PathBuf::from(name)
+            } else {
+                appdir.join(name)
+            });
         }
         None
     }
@@ -126,7 +130,11 @@ pub fn parse_info(json: &str) -> Result<BrewInfo, String> {
 
 fn pkg_version(f: &Formula) -> Option<String> {
     let stable = f.versions.stable.clone()?;
-    Some(if f.revision > 0 { format!("{stable}_{}", f.revision) } else { stable })
+    Some(if f.revision > 0 {
+        format!("{stable}_{}", f.revision)
+    } else {
+        stable
+    })
 }
 
 pub fn formula_observation(f: &Formula) -> Observation {
@@ -140,28 +148,44 @@ pub fn formula_observation(f: &Formula) -> Observation {
         o.notes.push(d.clone());
     }
     if !f.installed.iter().any(|i| i.installed_on_request) {
-        o.notes.push("Installed automatically as a dependency of another formula.".into());
+        o.notes
+            .push("Installed automatically as a dependency of another formula.".into());
     }
     if f.tap.as_deref() == Some("homebrew/core") {
-        o.links.push(Link::new("Homebrew formula page", format!("https://formulae.brew.sh/formula/{}", f.name)));
+        o.links.push(Link::new(
+            "Homebrew formula page",
+            format!("https://formulae.brew.sh/formula/{}", f.name),
+        ));
     }
     if let Some(h) = &f.homepage {
         o.links.push(Link::new("Project homepage", h.clone()));
     }
     if f.deprecated || f.disabled {
-        o.notes.push("Homebrew has deprecated or disabled this formula; it may stop receiving updates.".into());
+        o.notes
+            .push("Homebrew has deprecated or disabled this formula; it may stop receiving updates.".into());
     }
     let available = pkg_version(f);
     o.check = match (&available, &o.installed_version) {
-        (None, _) => CheckResult::Unknown { reason: "This formula has no stable version in Homebrew (HEAD-only), so it can't be compared.".into() },
-        (Some(_), None) => CheckResult::Unknown { reason: "Homebrew lists this formula but no installed version.".into() },
-        (Some(a), Some(_)) if f.outdated => CheckResult::Outdated { available: a.clone(), security: None },
-        (Some(a), Some(_)) => CheckResult::Current { available: Some(a.clone()) },
+        (None, _) => CheckResult::Unknown {
+            reason: "This formula has no stable version in Homebrew (HEAD-only), so it can't be compared.".into(),
+        },
+        (Some(_), None) => CheckResult::Unknown {
+            reason: "Homebrew lists this formula but no installed version.".into(),
+        },
+        (Some(a), Some(_)) if f.outdated => CheckResult::Outdated {
+            available: a.clone(),
+            security: None,
+        },
+        (Some(a), Some(_)) => CheckResult::Current {
+            available: Some(a.clone()),
+        },
     };
     if f.outdated {
         o.action = Some(if f.pinned {
-            o.notes.push("Pinned in Homebrew: `brew upgrade` skips it until you unpin it.".into());
-            NextAction::new(ActionKind::PackageManager, "Pinned in Homebrew: unpin, then update").command(format!("brew unpin {id} && brew upgrade {id}"))
+            o.notes
+                .push("Pinned in Homebrew: `brew upgrade` skips it until you unpin it.".into());
+            NextAction::new(ActionKind::PackageManager, "Pinned in Homebrew: unpin, then update")
+                .command(format!("brew unpin {id} && brew upgrade {id}"))
         } else {
             NextAction::new(ActionKind::PackageManager, "Update with Homebrew").command(format!("brew upgrade {id}"))
         });
@@ -182,26 +206,35 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
         o.notes.push(d.clone());
     }
     if c.tap.as_deref() == Some("homebrew/cask") {
-        o.links.push(Link::new("Homebrew cask page", format!("https://formulae.brew.sh/cask/{}", c.token)));
+        o.links.push(Link::new(
+            "Homebrew cask page",
+            format!("https://formulae.brew.sh/cask/{}", c.token),
+        ));
     }
     if let Some(h) = &c.homepage {
         o.links.push(Link::new("Project homepage", h.clone()));
     }
     if c.deprecated || c.disabled {
-        o.notes.push("Homebrew has deprecated or disabled this cask; it may stop receiving updates.".into());
+        o.notes
+            .push("Homebrew has deprecated or disabled this cask; it may stop receiving updates.".into());
     }
 
     let auto_updates = c.auto_updates.unwrap_or(false);
     let upgrade_cmd = format!("brew upgrade --cask {id}");
     let update_action = || {
         if auto_updates {
-            NextAction::new(ActionKind::BuiltInUpdater, format!("Open {display} and use its built-in updater")).command(upgrade_cmd.clone())
+            NextAction::new(
+                ActionKind::BuiltInUpdater,
+                format!("Open {display} and use its built-in updater"),
+            )
+            .command(upgrade_cmd.clone())
         } else {
             NextAction::new(ActionKind::PackageManager, "Update with Homebrew").command(upgrade_cmd.clone())
         }
     };
     if auto_updates {
-        o.notes.push("This app updates itself; Homebrew's record can lag behind the real version.".into());
+        o.notes
+            .push("This app updates itself; Homebrew's record can lag behind the real version.".into());
     }
 
     let target = c.app_target(appdir);
@@ -216,11 +249,17 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
     }
 
     if c.version.eq_ignore_ascii_case("latest") {
-        o.check = CheckResult::Unknown { reason: "This cask is unversioned (\"latest\"), so Homebrew can't tell whether it is current.".into() };
+        o.check = CheckResult::Unknown {
+            reason: "This cask is unversioned (\"latest\"), so Homebrew can't tell whether it is current.".into(),
+        };
         o.action = Some(if auto_updates {
-            NextAction::new(ActionKind::BuiltInUpdater, format!("Open {display} and use its built-in updater"))
+            NextAction::new(
+                ActionKind::BuiltInUpdater,
+                format!("Open {display} and use its built-in updater"),
+            )
         } else {
-            NextAction::new(ActionKind::PackageManager, "Reinstall the latest build with Homebrew").command(format!("brew upgrade --cask --greedy {id}"))
+            NextAction::new(ActionKind::PackageManager, "Reinstall the latest build with Homebrew")
+                .command(format!("brew upgrade --cask --greedy {id}"))
         });
         return o;
     }
@@ -229,11 +268,17 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
     if let Some(t) = &target {
         let Some(info) = bundle else {
             o.check = CheckResult::Unknown {
-                reason: format!("Homebrew lists this app, but it isn't at {} any more (moved or deleted outside Homebrew?).", t.display()),
+                reason: format!(
+                    "Homebrew lists this app, but it isn't at {} any more (moved or deleted outside Homebrew?).",
+                    t.display()
+                ),
             };
             o.action = Some(
-                NextAction::new(ActionKind::FixScan, "Not found where Homebrew installed it; if you removed it, clear Homebrew's record")
-                    .command(format!("brew uninstall --cask {id}")),
+                NextAction::new(
+                    ActionKind::FixScan,
+                    "Not found where Homebrew installed it; if you removed it, clear Homebrew's record",
+                )
+                .command(format!("brew uninstall --cask {id}")),
             );
             return o;
         };
@@ -242,29 +287,45 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
             if let Some(rec) = &c.installed
                 && version::compare_bundle_to_cask(real, rec) != Some(Ordering::Equal)
             {
-                o.notes.push(format!("Homebrew's record says {rec}; the app itself reports {real}."));
+                o.notes
+                    .push(format!("Homebrew's record says {rec}; the app itself reports {real}."));
             }
             if same_scheme(real, &c.version, c.installed.as_deref()) {
                 match version::compare_bundle_to_cask(real, &c.version) {
                     Some(Ordering::Less) => {
-                        o.check = CheckResult::Outdated { available: marketing, security: None };
+                        o.check = CheckResult::Outdated {
+                            available: marketing,
+                            security: None,
+                        };
                         o.action = Some(update_action());
                         return o;
                     }
                     Some(_) => {
-                        o.check = CheckResult::Current { available: Some(marketing) };
+                        o.check = CheckResult::Current {
+                            available: Some(marketing),
+                        };
                         return o;
                     }
                     None => {}
                 }
             } else {
                 o.check = CheckResult::Unknown {
-                    reason: format!("The app reports version {real}, which uses different numbering from Homebrew's {}; they can't be compared safely.", c.version),
+                    reason: format!(
+                        "The app reports version {real}, which uses different numbering from Homebrew's {}; they can't be compared safely.",
+                        c.version
+                    ),
                 };
-                o.action = Some(NextAction::new(
-                    if auto_updates { ActionKind::BuiltInUpdater } else { ActionKind::PackageManager },
-                    format!("Check for updates inside {display}"),
-                ).command(upgrade_cmd));
+                o.action = Some(
+                    NextAction::new(
+                        if auto_updates {
+                            ActionKind::BuiltInUpdater
+                        } else {
+                            ActionKind::PackageManager
+                        },
+                        format!("Check for updates inside {display}"),
+                    )
+                    .command(upgrade_cmd),
+                );
                 return o;
             }
         }
@@ -275,21 +336,39 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
     let installed = c.installed.clone().unwrap_or_default();
     let cmp = version::compare(VersionScheme::HomebrewCask, &installed, &c.version);
     o.check = match cmp {
-        Some(Ordering::Less) if c.outdated => CheckResult::Outdated { available: marketing, security: None },
-        Some(Ordering::Less) if auto_updates => CheckResult::Unknown {
-            reason: format!("This app updates itself. Homebrew recorded {installed} at install time and can't see the version it runs now."),
+        Some(Ordering::Less) if c.outdated => CheckResult::Outdated {
+            available: marketing,
+            security: None,
         },
-        Some(Ordering::Less) => CheckResult::Outdated { available: marketing, security: None },
-        Some(_) => CheckResult::Current { available: Some(marketing) },
-        None if c.outdated => CheckResult::Outdated { available: marketing, security: None },
-        None => CheckResult::Unknown { reason: format!("Homebrew's versions ({installed} vs {}) can't be compared.", c.version) },
+        Some(Ordering::Less) if auto_updates => CheckResult::Unknown {
+            reason: format!(
+                "This app updates itself. Homebrew recorded {installed} at install time and can't see the version it runs now."
+            ),
+        },
+        Some(Ordering::Less) => CheckResult::Outdated {
+            available: marketing,
+            security: None,
+        },
+        Some(_) => CheckResult::Current {
+            available: Some(marketing),
+        },
+        None if c.outdated => CheckResult::Outdated {
+            available: marketing,
+            security: None,
+        },
+        None => CheckResult::Unknown {
+            reason: format!("Homebrew's versions ({installed} vs {}) can't be compared.", c.version),
+        },
     };
     match o.check {
         CheckResult::Outdated { .. } => o.action = Some(update_action()),
         CheckResult::Unknown { .. } if auto_updates => {
             o.action = Some(
-                NextAction::new(ActionKind::BuiltInUpdater, format!("Use {display}'s own update command, or reinstall with Homebrew"))
-                    .command(upgrade_cmd.clone()),
+                NextAction::new(
+                    ActionKind::BuiltInUpdater,
+                    format!("Use {display}'s own update command, or reinstall with Homebrew"),
+                )
+                .command(upgrade_cmd.clone()),
             )
         }
         _ => {}
@@ -302,7 +381,11 @@ pub fn cask_observation(c: &Cask, appdir: &Path, bundle_reader: &dyn Fn(&Path) -
 /// matches what Homebrew recorded. Brave, for example, reports "158.1.100.62"
 /// while its cask says "1.101.63.0": not comparable.
 fn same_scheme(bundle: &str, cask: &str, recorded: Option<&str>) -> bool {
-    let major = |v: &str| v.split(|c: char| !c.is_ascii_digit()).find(|s| !s.is_empty()).and_then(|s| s.parse::<u64>().ok());
+    let major = |v: &str| {
+        v.split(|c: char| !c.is_ascii_digit())
+            .find(|s| !s.is_empty())
+            .and_then(|s| s.parse::<u64>().ok())
+    };
     let close = |a: u64, b: u64| a == b || a.max(b) <= 2 * a.min(b) + 1;
     match (major(bundle), major(cask)) {
         (Some(b), Some(c)) => close(b, c) || recorded.and_then(major) == Some(b),
@@ -322,13 +405,19 @@ fn cache_dir() -> Option<PathBuf> {
         return Some(PathBuf::from(c));
     }
     let home = dirs::home_dir()?;
-    Some(if cfg!(target_os = "macos") { home.join("Library/Caches/Homebrew") } else { home.join(".cache/Homebrew") })
+    Some(if cfg!(target_os = "macos") {
+        home.join("Library/Caches/Homebrew")
+    } else {
+        home.join(".cache/Homebrew")
+    })
 }
 
 /// When the catalog was last refreshed: newest API JSON, or the last git fetch
 /// of Homebrew itself when the JSON API is disabled.
 pub fn catalog_refreshed_at(brew: &Path) -> Option<UnixTime> {
-    let api = cache_dir().map(|c| c.join("api")).and_then(|d| newest_mtime(&d, &|n| n.ends_with(".jws.json")));
+    let api = cache_dir()
+        .map(|c| c.join("api"))
+        .and_then(|d| newest_mtime(&d, &|n| n.ends_with(".jws.json")));
     let prefix = brew.parent()?.parent()?;
     let git = crate::util::mtime(&prefix.join(".git/FETCH_HEAD"))
         .or_else(|| crate::util::mtime(&prefix.join("Homebrew/.git/FETCH_HEAD")));
@@ -355,7 +444,16 @@ impl SourceAdapter for Homebrew {
         let brew = self
             .brew_path
             .clone()
-            .or_else(|| find_program("brew", &["/opt/homebrew/bin/brew", "/usr/local/bin/brew", "/home/linuxbrew/.linuxbrew/bin/brew"]))
+            .or_else(|| {
+                find_program(
+                    "brew",
+                    &[
+                        "/opt/homebrew/bin/brew",
+                        "/usr/local/bin/brew",
+                        "/home/linuxbrew/.linuxbrew/bin/brew",
+                    ],
+                )
+            })
             .ok_or_else(|| AdapterError::Unavailable("Homebrew is not installed (https://brew.sh)".into()))?;
         ctx.progress("Asking Homebrew for installed formulae and casks…");
         let out = Cmd::new(brew.to_string_lossy())
@@ -366,21 +464,36 @@ impl SourceAdapter for Homebrew {
             .run(&ctx.cancel, ctx.deadline)?;
         ctx.check_cancelled()?;
         let info = parse_info(&out.stdout).map_err(AdapterError::Failed)?;
-        ctx.progress(format!("Comparing {} formulae and {} casks…", info.formulae.len(), info.casks.len()));
+        ctx.progress(format!(
+            "Comparing {} formulae and {} casks…",
+            info.formulae.len(),
+            info.casks.len()
+        ));
         let appdir = PathBuf::from("/Applications");
         let observations = observations(&info, &appdir, &|p| read_bundle(p));
 
         let now = now_unix();
         let freshness = match catalog_refreshed_at(&brew) {
-            Some(t) if now.saturating_sub(t) > STALE_AFTER_SECS => Freshness::Stale { refreshed_at: t, refresh_hint: "brew update".into() },
+            Some(t) if now.saturating_sub(t) > STALE_AFTER_SECS => Freshness::Stale {
+                refreshed_at: t,
+                refresh_hint: "brew update".into(),
+            },
             Some(t) => Freshness::Fresh { refreshed_at: Some(t) },
             None => Freshness::Fresh { refreshed_at: None },
         };
         let mut notes = vec![format!("Ran `{} info --json=v2 --installed`.", brew.display())];
         if let Freshness::Fresh { refreshed_at: Some(t) } = &freshness {
-            notes.push(format!("Homebrew's catalog was refreshed {}.", updatedeck_core::timefmt::relative(*t, now)));
+            notes.push(format!(
+                "Homebrew's catalog was refreshed {}.",
+                updatedeck_core::timefmt::relative(*t, now)
+            ));
         }
-        Ok(SourceOutput { observations, freshness: Some(freshness), tool_version: None, notes })
+        Ok(SourceOutput {
+            observations,
+            freshness: Some(freshness),
+            tool_version: None,
+            notes,
+        })
     }
 }
 
@@ -391,7 +504,13 @@ mod tests {
     const FIXTURE: &str = include_str!("../tests/fixtures/brew_info_installed.json");
 
     fn reader(p: &Path) -> Option<BundleInfo> {
-        let v = |s: &str| Some(BundleInfo { short_version: Some(s.into()), bundle_id: Some(format!("com.test.{}", p.display())), ..Default::default() });
+        let v = |s: &str| {
+            Some(BundleInfo {
+                short_version: Some(s.into()),
+                bundle_id: Some(format!("com.test.{}", p.display())),
+                ..Default::default()
+            })
+        };
         match p.to_str()? {
             "/Applications/Hex.app" => v("3.7.0"),
             "/Applications/Editor.app" => v("1.150.0"),
@@ -413,13 +532,33 @@ mod tests {
     fn formulae() {
         let v = obs();
         let gh = find(&v, "formula:gh");
-        assert_eq!(gh.check, CheckResult::Outdated { available: "2.107.0".into(), security: None });
+        assert_eq!(
+            gh.check,
+            CheckResult::Outdated {
+                available: "2.107.0".into(),
+                security: None
+            }
+        );
         assert_eq!(gh.action.as_ref().unwrap().command.as_deref(), Some("brew upgrade gh"));
         let wrk = find(&v, "formula:wrk");
         assert_eq!(wrk.installed_version.as_deref(), Some("4.2.0_2"));
-        assert_eq!(wrk.check, CheckResult::Current { available: Some("4.2.0_2".into()) });
+        assert_eq!(
+            wrk.check,
+            CheckResult::Current {
+                available: Some("4.2.0_2".into())
+            }
+        );
         let pinned = find(&v, "formula:pinned-tool");
-        assert!(pinned.action.as_ref().unwrap().command.as_deref().unwrap().starts_with("brew unpin"));
+        assert!(
+            pinned
+                .action
+                .as_ref()
+                .unwrap()
+                .command
+                .as_deref()
+                .unwrap()
+                .starts_with("brew unpin")
+        );
         let head = find(&v, "formula:someone/tap/head-only");
         assert!(matches!(head.check, CheckResult::Unknown { .. }));
         let dep = find(&v, "formula:libdep");
@@ -431,9 +570,18 @@ mod tests {
         let v = obs();
         // Outdated per bundle and per Homebrew.
         let hex = find(&v, "cask:hex");
-        assert_eq!(hex.check, CheckResult::Outdated { available: "3.8.1".into(), security: None });
+        assert_eq!(
+            hex.check,
+            CheckResult::Outdated {
+                available: "3.8.1".into(),
+                security: None
+            }
+        );
         assert_eq!(hex.action.as_ref().unwrap().kind, ActionKind::BuiltInUpdater);
-        assert!(hex.identity.contains(&IdentityKey::InstallPath("/applications/hex.app".into())));
+        assert!(
+            hex.identity
+                .contains(&IdentityKey::InstallPath("/applications/hex.app".into()))
+        );
         // Homebrew recorded an older version but the app updated itself.
         let ed = find(&v, "cask:editor");
         assert_eq!(ed.installed_version.as_deref(), Some("1.150.0"));
@@ -441,7 +589,13 @@ mod tests {
         assert!(ed.notes.iter().any(|n| n.contains("Homebrew's record says 1.149.0")));
         // Brew says not outdated (auto_updates) but the bundle is older: outdated.
         let su = find(&v, "cask:selfupdater");
-        assert_eq!(su.check, CheckResult::Outdated { available: "163.0".into(), security: None });
+        assert_eq!(
+            su.check,
+            CheckResult::Outdated {
+                available: "163.0".into(),
+                security: None
+            }
+        );
         // Different numbering: not comparable.
         let br = find(&v, "cask:browser");
         assert!(matches!(&br.check, CheckResult::Unknown { reason } if reason.contains("different numbering")));
@@ -456,8 +610,13 @@ mod tests {
 
     #[test]
     fn old_artifact_format() {
-        let c: Cask = serde_json::from_str(r#"{"token":"x","version":"1","artifacts":[{"app":["X.app",{"target":"Renamed.app"}]}]}"#).unwrap();
-        assert_eq!(c.app_target(Path::new("/Applications")), Some(PathBuf::from("/Applications/Renamed.app")));
+        let c: Cask =
+            serde_json::from_str(r#"{"token":"x","version":"1","artifacts":[{"app":["X.app",{"target":"Renamed.app"}]}]}"#)
+                .unwrap();
+        assert_eq!(
+            c.app_target(Path::new("/Applications")),
+            Some(PathBuf::from("/Applications/Renamed.app"))
+        );
     }
 
     #[test]

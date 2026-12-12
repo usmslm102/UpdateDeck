@@ -62,8 +62,12 @@ pub struct AppTable {
     query: String,
     sort: Option<(usize, ColumnSort)>,
     columns: Vec<Column>,
-    /// Time spent in the last filter+sort pass (for the smoke test).
+    /// Lowercased names, parallel to `all` (sorting and search without allocating).
+    names_lc: Vec<String>,
+    /// Time spent in the last filter+sort pass, and how many passes ran
+    /// (for the smoke test).
     pub last_refilter: Duration,
+    pub rebuilds: u64,
 }
 
 impl AppTable {
@@ -84,7 +88,9 @@ impl AppTable {
             query: String::new(),
             sort: None,
             columns,
+            names_lc: Vec::new(),
             last_refilter: Duration::ZERO,
+            rebuilds: 0,
         }
     }
 
@@ -110,7 +116,7 @@ impl AppTable {
             .iter()
             .enumerate()
             .filter(|(_, r)| self.filter.admits(r))
-            .filter(|(_, r)| terms.is_empty() || terms.iter().all(|t| haystack_contains(r, t)))
+            .filter(|(i, r)| terms.is_empty() || terms.iter().all(|t| self.names_lc[*i].contains(t) || haystack_contains(r, t)))
             .map(|(i, _)| i)
             .collect();
         if let Some((col, dir)) = self.sort
@@ -118,12 +124,14 @@ impl AppTable {
         {
             let key = COLUMNS[col].0;
             let all = &self.all;
+            let names = &self.names_lc;
             self.visible.sort_by(|&a, &b| {
-                let o = compare_by(key, &all[a], &all[b]);
+                let o = compare_by(key, &all[a], &all[b]).then_with(|| names[a].cmp(&names[b]));
                 if dir == ColumnSort::Descending { o.reverse() } else { o }
             });
         }
         self.last_refilter = t0.elapsed();
+        self.rebuilds += 1;
     }
 
     /// Apply a change to rows/filter/query/sort and keep the selection on the
@@ -152,6 +160,7 @@ impl AppTable {
     }
 
     pub fn set_rows(&mut self, rows: Arc<Vec<AppRow>>) {
+        self.names_lc = rows.iter().map(|r| r.name.to_lowercase()).collect();
         self.all = rows;
     }
     pub fn set_filter(&mut self, f: Filter) {
@@ -198,7 +207,6 @@ fn status_rank(s: &RowStatus) -> u8 {
 }
 
 fn compare_by(key: &str, a: &AppRow, b: &AppRow) -> Ordering {
-    let name = || a.name.to_lowercase().cmp(&b.name.to_lowercase());
     let opt = |x: &Option<String>, y: &Option<String>| match (x, y) {
         (Some(x), Some(y)) => updatedeck_core::version::compare(Default::default(), x, y).unwrap_or_else(|| x.cmp(y)),
         (Some(_), None) => Ordering::Less,
@@ -206,12 +214,16 @@ fn compare_by(key: &str, a: &AppRow, b: &AppRow) -> Ordering {
         (None, None) => Ordering::Equal,
     };
     match key {
-        "name" => name(),
-        "status" => status_rank(&a.status).cmp(&status_rank(&b.status)).then_with(name),
-        "installed" => opt(&a.installed_version, &b.installed_version).then_with(name),
-        "available" => opt(&a.available_version, &b.available_version).then_with(name),
-        "source" => a.source.map(|s| s.label()).unwrap_or("~").cmp(b.source.map(|s| s.label()).unwrap_or("~")).then_with(name),
-        _ => name(),
+        "status" => status_rank(&a.status).cmp(&status_rank(&b.status)),
+        "installed" => opt(&a.installed_version, &b.installed_version),
+        "available" => opt(&a.available_version, &b.available_version),
+        "source" => a
+            .source
+            .map(|s| s.label())
+            .unwrap_or("~")
+            .cmp(b.source.map(|s| s.label()).unwrap_or("~")),
+        // "name" and anything else: the caller's lowercase-name tie-break.
+        _ => Ordering::Equal,
     }
 }
 
@@ -233,7 +245,9 @@ pub fn status_tag(status: &RowStatus, cx: &App) -> Tag {
         RowStatus::CouldntCheck { .. } => "? Couldn't check",
         RowStatus::Checking => "… Checking",
     };
-    Tag::custom(color.opacity(0.18), t.foreground, color.opacity(0.7)).small().child(text)
+    Tag::custom(color.opacity(0.18), t.foreground, color.opacity(0.7))
+        .small()
+        .child(text)
 }
 
 impl TableDelegate for AppTable {
@@ -253,8 +267,16 @@ impl TableDelegate for AppTable {
         cx.notify();
     }
 
-    fn render_td(&mut self, row_ix: usize, col_ix: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
-        let Some(r) = self.row_at(row_ix) else { return div().into_any_element() };
+    fn render_td(
+        &mut self,
+        row_ix: usize,
+        col_ix: usize,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) -> impl IntoElement {
+        let Some(r) = self.row_at(row_ix) else {
+            return div().into_any_element();
+        };
         let muted = cx.theme().muted_foreground;
         match COLUMNS[col_ix].0 {
             "status" => status_tag(&r.status, cx).into_any_element(),
@@ -262,7 +284,9 @@ impl TableDelegate for AppTable {
                 .gap_2()
                 .overflow_hidden()
                 .child(div().truncate().child(r.name.clone()))
-                .when(!r.kind.is_empty(), |el| el.child(div().text_xs().text_color(muted).child(r.kind.clone())))
+                .when(!r.kind.is_empty(), |el| {
+                    el.child(div().text_xs().text_color(muted).child(r.kind.clone()))
+                })
                 .into_any_element(),
             "available" => {
                 let text = self.cell_text(row_ix, col_ix);
@@ -297,7 +321,11 @@ impl TableDelegate for AppTable {
                 Filter::All => "No apps found.",
             }
         };
-        h_flex().size_full().justify_center().text_color(cx.theme().muted_foreground).child(msg)
+        h_flex()
+            .size_full()
+            .justify_center()
+            .text_color(cx.theme().muted_foreground)
+            .child(msg)
     }
 }
 
@@ -328,8 +356,14 @@ mod tests {
         t.set_query(String::new());
         t.set_sort(0, ColumnSort::Descending);
         t.rebuild();
-        let names: Vec<String> = (0..t.visible_len()).map(|i| t.row_at(i).unwrap().name.to_lowercase()).collect();
+        let names: Vec<String> = (0..t.visible_len())
+            .map(|i| t.row_at(i).unwrap().name.to_lowercase())
+            .collect();
         assert!(names.windows(2).all(|w| w[0] >= w[1]));
-        assert!(t.last_refilter < Duration::from_millis(200), "filter+sort took {:?}", t.last_refilter);
+        assert!(
+            t.last_refilter < Duration::from_millis(200),
+            "filter+sort took {:?}",
+            t.last_refilter
+        );
     }
 }

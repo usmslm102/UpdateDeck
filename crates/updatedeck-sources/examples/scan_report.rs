@@ -6,8 +6,8 @@
 use std::time::Instant;
 
 use updatedeck_core::engine::{ScanEvent, start_scan};
-use updatedeck_core::reconcile::{ReconcileInput, group_counts, reconcile};
 use updatedeck_core::model::*;
+use updatedeck_core::reconcile::{ReconcileInput, group_counts, reconcile};
 
 fn main() {
     let show_rows = std::env::args().any(|a| a == "--rows");
@@ -20,7 +20,9 @@ fn main() {
     for ev in handle.events.iter() {
         match ev {
             ScanEvent::Started { source } => println!("[{:>6} ms] started  {}", t0.elapsed().as_millis(), source.label()),
-            ScanEvent::Progress { source, message } => println!("[{:>6} ms] {}: {message}", t0.elapsed().as_millis(), source.label()),
+            ScanEvent::Progress { source, message } => {
+                println!("[{:>6} ms] {}: {message}", t0.elapsed().as_millis(), source.label())
+            }
             ScanEvent::Finished(r) => {
                 first_result.get_or_insert(t0.elapsed());
                 println!(
@@ -45,13 +47,20 @@ fn main() {
         }
     }
     let t1 = Instant::now();
-    let rows = reconcile(&ReconcileInput { reports: &reports, pending: &pending, now: now_unix() });
+    let rows = reconcile(&ReconcileInput {
+        reports: &reports,
+        pending: &pending,
+        now: now_unix(),
+    });
     println!("reconciled {} rows in {} µs", rows.len(), t1.elapsed().as_micros());
     let c = group_counts(&rows);
     for g in Group::ALL {
         println!("  {:<18} {}", g.label(), c[g as usize]);
     }
-    println!("time to first source result: {} ms", first_result.map(|d| d.as_millis()).unwrap_or(0));
+    println!(
+        "time to first source result: {} ms",
+        first_result.map(|d| d.as_millis()).unwrap_or(0)
+    );
     if show_rows {
         for r in &rows {
             println!(

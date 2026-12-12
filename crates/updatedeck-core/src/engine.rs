@@ -47,7 +47,10 @@ pub struct ScanContext {
 impl ScanContext {
     /// Report a human-readable progress step ("Reading installed packages…").
     pub fn progress(&self, message: impl Into<String>) {
-        let _ = self.events.send(ScanEvent::Progress { source: self.source, message: message.into() });
+        let _ = self.events.send(ScanEvent::Progress {
+            source: self.source,
+            message: message.into(),
+        });
     }
     pub fn check_cancelled(&self) -> Result<(), AdapterError> {
         if self.cancel.is_cancelled() {
@@ -61,7 +64,15 @@ impl ScanContext {
     /// A context for calling an adapter directly (tests, diagnostics).
     pub fn standalone(source: SourceId, timeout: Duration) -> (Self, Receiver<ScanEvent>) {
         let (tx, rx) = mpsc::channel();
-        (Self { cancel: CancelToken::new(), deadline: Instant::now() + timeout, source, events: tx }, rx)
+        (
+            Self {
+                cancel: CancelToken::new(),
+                deadline: Instant::now() + timeout,
+                source,
+                events: tx,
+            },
+            rx,
+        )
     }
 }
 
@@ -105,7 +116,10 @@ impl ScanHandle {
 pub fn start_scan(adapters: Vec<Arc<dyn SourceAdapter>>, max_parallel: usize) -> ScanHandle {
     let (tx, rx) = mpsc::channel();
     let cancel = CancelToken::new();
-    let handle = ScanHandle { events: rx, cancel: cancel.clone() };
+    let handle = ScanHandle {
+        events: rx,
+        cancel: cancel.clone(),
+    };
     let started = Instant::now();
     let queue = Arc::new(Mutex::new(adapters.into_iter().collect::<VecDeque<_>>()));
     let workers = max_parallel.max(1).min(queue.lock().unwrap().len().max(1));
@@ -128,7 +142,10 @@ pub fn start_scan(adapters: Vec<Arc<dyn SourceAdapter>>, max_parallel: usize) ->
         for j in joins {
             let _ = j.join();
         }
-        let _ = tx.send(ScanEvent::AllDone { elapsed: started.elapsed(), cancelled: cancel.is_cancelled() });
+        let _ = tx.send(ScanEvent::AllDone {
+            elapsed: started.elapsed(),
+            cancelled: cancel.is_cancelled(),
+        });
     });
     handle
 }
@@ -143,7 +160,12 @@ fn run_one(adapter: Arc<dyn SourceAdapter>, cancel: &CancelToken, tx: &Sender<Sc
     let _ = tx.send(ScanEvent::Started { source });
     let timeout = adapter.timeout();
     let deadline = t0 + timeout;
-    let ctx = ScanContext { cancel: cancel.clone(), deadline, source, events: tx.clone() };
+    let ctx = ScanContext {
+        cancel: cancel.clone(),
+        deadline,
+        source,
+        events: tx.clone(),
+    };
 
     // The adapter runs on its own thread so a stuck adapter can be abandoned
     // at the deadline without holding up this worker.
@@ -190,7 +212,9 @@ fn run_one(adapter: Arc<dyn SourceAdapter>, cancel: &CancelToken, tx: &Sender<Sc
                 AdapterError::Unavailable(reason) => SourceStatus::Unavailable { reason },
                 AdapterError::Failed(reason) => SourceStatus::Failed { reason },
                 AdapterError::Cancelled => SourceStatus::Cancelled,
-                AdapterError::TimedOut => SourceStatus::TimedOut { after_secs: timeout.as_secs() },
+                AdapterError::TimedOut => SourceStatus::TimedOut {
+                    after_secs: timeout.as_secs(),
+                },
             };
             SourceReport::failed(source, status, started_at, duration_ms)
         }
@@ -258,9 +282,24 @@ mod tests {
     #[test]
     fn slow_source_does_not_block_fast_one() {
         let adapters: Vec<Arc<dyn SourceAdapter>> = vec![
-            Arc::new(Fake { id: SourceId::Homebrew, sleep: Duration::from_secs(5), timeout: Duration::from_millis(300), fail: false }),
-            Arc::new(Fake { id: SourceId::MacAppBundles, sleep: Duration::from_millis(10), timeout: Duration::from_secs(5), fail: false }),
-            Arc::new(Fake { id: SourceId::Apt, sleep: Duration::ZERO, timeout: Duration::from_secs(5), fail: true }),
+            Arc::new(Fake {
+                id: SourceId::Homebrew,
+                sleep: Duration::from_secs(5),
+                timeout: Duration::from_millis(300),
+                fail: false,
+            }),
+            Arc::new(Fake {
+                id: SourceId::MacAppBundles,
+                sleep: Duration::from_millis(10),
+                timeout: Duration::from_secs(5),
+                fail: false,
+            }),
+            Arc::new(Fake {
+                id: SourceId::Apt,
+                sleep: Duration::ZERO,
+                timeout: Duration::from_secs(5),
+                fail: true,
+            }),
         ];
         let t0 = Instant::now();
         let events = collect(start_scan(adapters, 2));
@@ -269,15 +308,31 @@ mod tests {
         assert_eq!(f.len(), 3);
         // The fast source finished first.
         assert_eq!(f[0].0, SourceId::MacAppBundles);
-        assert!(f.iter().any(|(s, st)| *s == SourceId::Homebrew && matches!(st, SourceStatus::TimedOut { .. })));
-        assert!(f.iter().any(|(s, st)| *s == SourceId::Apt && matches!(st, SourceStatus::Unavailable { .. })));
+        assert!(
+            f.iter()
+                .any(|(s, st)| *s == SourceId::Homebrew && matches!(st, SourceStatus::TimedOut { .. }))
+        );
+        assert!(
+            f.iter()
+                .any(|(s, st)| *s == SourceId::Apt && matches!(st, SourceStatus::Unavailable { .. }))
+        );
     }
 
     #[test]
     fn cancel_stops_everything() {
         let adapters: Vec<Arc<dyn SourceAdapter>> = vec![
-            Arc::new(Fake { id: SourceId::Homebrew, sleep: Duration::from_secs(5), timeout: Duration::from_secs(10), fail: false }),
-            Arc::new(Fake { id: SourceId::WinGet, sleep: Duration::from_secs(5), timeout: Duration::from_secs(10), fail: false }),
+            Arc::new(Fake {
+                id: SourceId::Homebrew,
+                sleep: Duration::from_secs(5),
+                timeout: Duration::from_secs(10),
+                fail: false,
+            }),
+            Arc::new(Fake {
+                id: SourceId::WinGet,
+                sleep: Duration::from_secs(5),
+                timeout: Duration::from_secs(10),
+                fail: false,
+            }),
         ];
         let h = start_scan(adapters, 1);
         std::thread::sleep(Duration::from_millis(100));

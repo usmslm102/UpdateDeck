@@ -29,7 +29,11 @@ fn main() {
     let value = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
 
     let smoke_test = flag("--smoke-test");
-    let fixture_rows = if smoke_test { Some(5000) } else { value("--fixture").and_then(|v| v.parse().ok()) };
+    let fixture_rows = if smoke_test {
+        Some(5000)
+    } else {
+        value("--fixture").and_then(|v| v.parse().ok())
+    };
     let mut metrics = Metrics {
         enabled: flag("--metrics") || smoke_test,
         out_path: value("--metrics-out"),
@@ -47,8 +51,17 @@ fn main() {
         screenshots: value("--screenshots").map(Into::into),
     };
 
+    let trace = metrics.enabled;
+    let t = move |what: &str| {
+        if trace {
+            eprintln!("[updatedeck] {what}: {:?}", process_start.elapsed());
+        }
+    };
+    t("main");
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+        t("app running");
         gpui_kit::init(cx);
+        t("kit init");
         dashboard::bind_keys(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
@@ -61,10 +74,14 @@ fn main() {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(900.), px(560.))),
-            titlebar: Some(TitlebarOptions { title: Some("UpdateDeck".into()), ..Default::default() }),
+            titlebar: Some(TitlebarOptions {
+                title: Some("UpdateDeck".into()),
+                ..Default::default()
+            }),
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |window, cx| {
+            t("window created");
             Theme::sync_system_appearance(Some(window), cx);
             cx.new(|cx| Dashboard::new(opts, metrics, window, cx))
         })
